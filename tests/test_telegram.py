@@ -392,13 +392,14 @@ async def test_svar_mens_claude_ikke_lytter_faar_besked_om_det(tg):
     tg.besked(1, "vi har agurk og mel")
     await telegram.hent_og_haandter(0)
     assert tg.sendt[-1] == (1, telegram.IKKE_LYTTER) and "fortsæt" in telegram.IKKE_LYTTER
+    assert "Lagt i beholdningen" in tg.sendt[-2][1]  # beholdningen er rettet med det samme (2/12-2026)
 
 
 async def test_svar_mens_claude_venter_faar_kort_modtaget(tg):
     par(tg, 1)
     await telegram.hent_og_haandter(0)
     assert await telegram.vent_paa_svar(1) == []  # Claude venter (og markerer sig som i gang)
-    tg.besked(1, "vi har agurk og mel")
+    tg.besked(1, "vi er 2 alle aftener")
     await telegram.hent_og_haandter(0)
     assert tg.sendt[-1] == (1, "Modtaget.")
 
@@ -607,15 +608,18 @@ async def test_beholdning_fra_telegram_uden_ai(tg):
     assert telegram.antal_ulaeste() == 0  # AI'en skal ikke behandle den igen
 
 
-async def test_beholdning_roeres_ikke_mens_planen_venter_paa_svar(tg):
+async def test_beholdning_rettes_ogsaa_mens_planen_venter_paa_svar(tg):
+    """Julius 2/12-2026: beholdningen skal altid kunne ændres fra Telegram. Mens en plan er i
+    gang, er beskeden også et svar til AI'en og gemmes ulæst til den."""
     from handle_mcp import beholdning
 
     par(tg, 1)
     await telegram.hent_og_haandter(0)
-    telegram._gem_besked(telegram.SENDT_AF, telegram.SPOERGSMAAL_START + " Hvad har I i køleskabet?", laest=True)
+    assert await telegram.vent_paa_svar(1) == []  # AI-assistenten venter
     tg.besked(1, "har 2 kg kartofler")
-    await telegram.hent_og_haandter(0)
-    assert beholdning.hent() == [] and telegram.antal_ulaeste() == 1  # svaret går til AI'en
+    assert (await telegram.hent_og_haandter(0))[-1] == "beholdning ændret af Maria (også til AI'en)"
+    assert [v.navn for v in beholdning.hent()] == ["kartofler"]
+    assert telegram.antal_ulaeste() == 1 and "Lagt i beholdningen" in tg.sendt[-1][1]
 
 
 def test_lytteren_foelger_serveren(monkeypatch):
@@ -731,7 +735,8 @@ async def test_claude_p_kan_kun_laese(tg, claude):
     assert claude.flag("--tools") == ""  # ingen Bash, filer eller web
     assert claude.flag("--permission-mode") == "dontAsk"
     tilladt = claude.flag("--allowedTools").split(",")
-    for skriver in ("saet_antal_i_kurv", "fyld_kurv_fra_madplan", "gem_madplan", "opdater_profil", "opdater_beholdning",
+    assert {"mcp__ugeplan__opdater_profil", "mcp__ugeplan__opdater_beholdning"} <= set(tilladt)  # Julius 2/12-2026
+    for skriver in ("saet_antal_i_kurv", "fyld_kurv_fra_madplan", "gem_madplan",
                     "send_besked", "vis_beskeder", "vent_paa_svar", "ugeplan_forloeb", "gem_opskrift", "fjern_opskrift"):
         assert f"mcp__ugeplan__{skriver}" not in tilladt
     findes = {t.name for t in await server.mcp.list_tools()}
@@ -753,7 +758,7 @@ async def test_claude_p_bruges_ikke_mens_ai_assistenten_er_i_gang(tg, claude):
     par(tg, 1)
     await telegram.hent_og_haandter(0)
     assert await telegram.vent_paa_svar(1) == []  # AI-assistenten venter på svar
-    tg.besked(1, "vi har agurk og mel")
+    tg.besked(1, "vi er 2 alle aftener")
     await telegram.hent_og_haandter(0)
     assert claude.kald == [] and tg.sendt[-1] == (1, "Modtaget.")
 
@@ -763,7 +768,7 @@ async def test_claude_p_bruges_ikke_mens_ai_assistenten_venter_paa_svar(tg, clau
     await telegram.hent_og_haandter(0)
     telegram._gem_besked(telegram.SENDT_AF, telegram.SPOERGSMAAL_START + " Hvad har I i køleskabet?", laest=True)
     assert await telegram.vent_paa_svar(1) == []  # AI-assistenten kører og venter
-    tg.besked(1, "vi har agurk og mel")
+    tg.besked(1, "vi er 2 alle aftener")
     await telegram.hent_og_haandter(0)
     assert claude.kald == [] and tg.sendt[-1] == (1, "Modtaget.")
 
@@ -895,9 +900,9 @@ async def test_svar_under_madplanen_gaar_til_den(tg, claude, baggrund):
     tg.besked(1, "lav en madplan")
     await telegram.hent_og_haandter(0)
     kald = len(claude.kald)
-    tg.besked(1, "vi har agurk og mel")
+    tg.besked(1, "vi er 2 alle aftener")
     assert (await telegram.hent_og_haandter(0))[-1].endswith(" gemt")
-    assert len(claude.kald) == kald and tg.sendt[-1] == (1, "Modtaget.")  # ikke claude -p, ikke beholdningen
+    assert len(claude.kald) == kald and tg.sendt[-1] == (1, "Modtaget.")  # ikke claude -p
     assert len(baggrund) == 1
 
 
@@ -974,13 +979,14 @@ async def test_andet_efter_spoergsmaalet_besvares_som_normalt(tg, claude, baggru
     assert tg.sendt[-1] == (2, "Strømmen koster 2,12 kr./kWh lige nu.") and baggrund == []
 
 
-async def test_beholdningen_roeres_stadig_ikke_efter_spoergsmaalet(tg, claude, baggrund, spoergsmaal_uden_ai):
+async def test_beholdningen_rettes_ogsaa_efter_spoergsmaalet(tg, claude, baggrund, spoergsmaal_uden_ai):
     from handle_mcp import beholdning
 
     await telegram.hent_og_haandter(0)
     tg.besked(1, "har 2 kg kartofler")
     await telegram.hent_og_haandter(0)
-    assert beholdning.hent() == []  # et svar på spørgsmålet, ikke en ændring af beholdningen
+    assert [v.navn for v in beholdning.hent()] == ["kartofler"] and telegram.antal_ulaeste() == 1
+    assert claude.kald == [] and tg.sendt[-1] == (1, telegram.IKKE_LYTTER)
 
 
 async def test_madplan_i_baggrunden_tager_stadig_svarene(tg, claude, baggrund, spoergsmaal_uden_ai):
@@ -998,3 +1004,55 @@ async def test_uden_claude_p_er_det_som_foer(tg, spoergsmaal_uden_ai):
     tg.besked(2, "Lav madplan", navn="Maja")
     await telegram.hent_og_haandter(0)
     assert tg.sendt[-1] == (2, telegram.IKKE_LYTTER)
+
+
+# --- profilen og beholdningen fra Telegram via claude -p (Julius 2/12-2026: "luk begge huller") ---
+
+
+async def test_et_husket_oenske_gaar_ogsaa_til_claude_p(tg, claude):
+    from handle_mcp import claude_p, profil
+
+    par(tg, 1)
+    await telegram.hent_og_haandter(0)
+    claude.svar = "Ugebudgettet er nu 1.500 kr."
+    tg.besked(1, "sæt ugebudgettet i profilen til 1500")
+    assert (await telegram.hent_og_haandter(0))[-1] == "fri tekst fra Maria besvaret af claude -p"
+    assert claude_p.HUSKET in claude.kald[-1][2]  # claude -p ved, at ønsket allerede er gemt
+    assert any("ugebudgettet" in linje for linje in profil.hent().fra_husstanden)  # stadig gemt uden AI
+    assert tg.sendt[-1] == (1, "Ugebudgettet er nu 1.500 kr.") and telegram.antal_ulaeste() == 0
+
+
+async def test_et_husket_oenske_gemmes_stadig_naar_claude_p_fejler(tg, claude):
+    from handle_mcp import profil
+
+    par(tg, 1)
+    await telegram.hent_og_haandter(0)
+    claude.kode = 1
+    tg.besked(1, "husk at vi aldrig vil have svampe")
+    await telegram.hent_og_haandter(0)
+    assert any("svampe" in linje for linje in profil.hent().fra_husstanden) and telegram.antal_ulaeste() == 1
+
+
+async def test_et_husket_oenske_under_madplanen_gaar_til_den(tg, claude, baggrund):
+    par(tg, 1)
+    await telegram.hent_og_haandter(0)
+    tg.besked(1, "lav en madplan")
+    await telegram.hent_og_haandter(0)
+    kald = len(claude.kald)
+    tg.besked(1, "husk at vi aldrig vil have svampe")
+    assert (await telegram.hent_og_haandter(0))[-1].endswith("(også i profilen)")
+    assert len(claude.kald) == kald  # madplanen har selv opdater_profil
+
+
+def test_claude_p_faar_kun_profil_og_beholdning_at_skrive_i():
+    from handle_mcp import claude_p
+
+    assert set(claude_p.UGEPLAN_SKRIV) == {"opdater_profil", "opdater_beholdning"}
+    assert "erstat_alt" in claude_p.SYSTEM and "aldrig erstat_alt" in claude_p.SYSTEM
+
+
+async def test_skrivevaerktoejerne_findes_i_serveren():
+    from handle_mcp import claude_p
+
+    findes = {t.name for t in await server.mcp.list_tools()}
+    assert set(claude_p.UGEPLAN_SKRIV) <= findes

@@ -142,7 +142,7 @@ Svaret skal have `"is_error":false`. Der skal ikke genstartes noget: lytteren fi
 Sådan virker det:
 - Kun koblede telefoner. Faste kommandoer (OK UGE-xxxx, ja, menu, beholdning) klares stadig uden AI.
 - Kun når ingen AI-assistent arbejder, og ingen madplan venter på svar. Ellers går beskeden til assistenten som før.
-- Claude får kun værktøjer, der læser (madplan, opskrifter, kurv, beholdning, profil, tilbud, Garmin). Den kan ikke ændre kurven og aldrig bestille eller betale.
+- Claude får værktøjer, der læser (madplan, opskrifter, kurv, beholdning, profil, tilbud, Garmin), og kan desuden rette profilen og beholdningen (fx "sæt ugebudgettet til 1500", "vi løb tør for mel"). Den kan ikke ændre kurven eller madplanen og aldrig bestille eller betale.
 - Højst 20 svar i timen for hele husstanden. Derefter siger botten det kort.
 - Svaret går kun til den, der spurgte.
 - Slå det fra med `{"fra": true}` i `~/.local/share/handle-mcp/claude_p.json`. Ligger `claude` et andet sted, så skriv stien som `{"claude": "/sti/til/claude"}` i samme fil.

@@ -1,5 +1,13 @@
 # Ændringer
 
+## 0.43.0 (2/12-2026)
+
+Julius 2/12: "kan man også altid ændre beholdning eller profilindstillinger fra Telegram?" Nej, der var to huller. Begge er lukket.
+
+- **Beholdningen virker altid:** *"har 2 kg kartofler"*, *"mælk er brugt"*, *"fortryd"* osv. retter nu beholdningen med det samme, også mens en madplan kører, en plan venter på "bestil", eller søndagsspørgsmålet venter. Mens en plan er i gang, gemmes beskeden desuden ulæst til AI-assistenten/madplanen som et svar. Beholdningen retter varer med samme navn, så det gør intet, at AI'en gemmer det samme bagefter. Tager ingen AI svaret lige nu, siges det som før.
+- **Profil og beholdning via `claude -p`:** `claude -p` må nu bruge `opdater_profil` og `opdater_beholdning` (kun lokale filer, aldrig butikkerne). Så virker *"sæt ugebudgettet til 1500"*, *"vi er 3 personer fremover"* og *"vi løb tør for mel"* fra Telegram. Claude læser profilen/beholdningen først, bruger aldrig `erstat_alt` og siger bagefter, hvad der er ændret. Kurven og madplanen kan stadig ikke ændres herfra, og der bestilles og betales aldrig.
+- Et ønske, der huskes i profilen (*"husk …"*, *"fremover …"*), gemmes stadig ordret uden AI, men går nu også til `claude -p`, så en indstilling kan rettes med det samme. Mens en madplan kører, går det til madplanen som før.
+
 ## 0.42.3 (2/12-2026)
 
 - **Om hjemmet besvares altid** (Julius 2/12): nævner en besked lys, varme, strøm, døre, apparater eller bilen, mens en madplan kører, svarer `claude -p` på den med det samme. Er det alligevel et svar til madplanen (fx "tænd for ovnen til lasagnen"), svarer `claude -p` kun `TIL_MADPLAN`, og beskeden går til madplanen som før. Fejler `claude -p`, eller er grænsen nået, tager madplanen den også. Ordlisten er `ha_besked.HJEM_ORD`.

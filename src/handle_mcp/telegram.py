@@ -491,6 +491,21 @@ def _spoergsmaal_uden_plan() -> bool:
     return not planer or datetime.fromisoformat(planer[-1].oprettet) < sidst
 
 
+def _kun_spoergsmaalet() -> bool:
+    """Er søndagsspørgsmålet det eneste, der holder beskederne til AI'en, mens ingen AI kører og
+    ingen plan venter? Så tager claude -p beskeden og starter madplanen i baggrunden, hvis det er
+    et svar eller "lav madplan". Fundet 1/12: Majas "Lav madplan" blev gemt, og intet skete."""
+    try:
+        return (
+            _spoergsmaal_uden_plan()
+            and not claude_lytter()
+            and not claude_p.madplan_koerer()
+            and madplan.eneste_ventende() is None
+        )
+    except Exception:  # noqa: BLE001  i tvivl: som før
+        return False
+
+
 def kvittering() -> str:
     """Kort "Modtaget." når Claude er i gang. Ellers siges det, så ingen venter forgæves på et svar."""
     return "Modtaget." if claude_lytter() or claude_p.madplan_koerer() else IKKE_LYTTER
@@ -556,8 +571,9 @@ async def haandter(opdatering: dict) -> str | None:
             husket = True
         except Exception as fejl:  # noqa: BLE001  beskeden må aldrig gå tabt
             log.warning("Kunne ikke gemme ønsket i profilen: %s", fejl)
-    if not husket and not plan_i_gang() and claude_p.slaaet_til():
-        if h := await _fri_tekst(chat_id, navn, tekst):
+    venter = _kun_spoergsmaalet()
+    if not husket and (venter or not plan_i_gang()) and claude_p.slaaet_til():
+        if h := await _fri_tekst(chat_id, navn, tekst, venter):
             return h
     _gem_besked(navn, tekst, husket=husket)
     await _videresend(chat_id, navn, tekst)
@@ -565,7 +581,7 @@ async def haandter(opdatering: dict) -> str | None:
     return f"besked fra {navn} gemt" + (" (også i profilen)" if husket else "")
 
 
-async def _fri_tekst(chat_id: str, navn: str, tekst: str) -> str | None:
+async def _fri_tekst(chat_id: str, navn: str, tekst: str, venter_paa_madplan: bool = False) -> str | None:
     """Fri tekst, mens ingen AI-assistent er i gang: spørg claude -p og svar med det samme.
     None, hvis det ikke lykkedes. Så gemmes beskeden til AI-assistenten som før."""
     if not claude_p.tag_plads():
@@ -580,7 +596,8 @@ async def _fri_tekst(chat_id: str, navn: str, tekst: str) -> str | None:
         pass
     nu = datetime.now(TIDSZONE)
     dag = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")[nu.weekday()]
-    svar = await claude_p.besvar(navn, tekst, historik, f"{dag} {nu:%d/%m-%Y kl. %H.%M}")
+    note = claude_p.VENTER_PAA_MADPLAN if venter_paa_madplan else ""
+    svar = await claude_p.besvar(navn, tekst, historik, f"{dag} {nu:%d/%m-%Y kl. %H.%M}", note)
     if not svar:
         _gem_besked(navn, tekst)
         await _videresend(chat_id, navn, tekst)

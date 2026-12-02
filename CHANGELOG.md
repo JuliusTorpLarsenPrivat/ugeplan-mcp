@@ -1,5 +1,12 @@
 # Ændringer
 
+## 0.42.2 (2/12-2026)
+
+Fundet 1/12: Maja skrev *"Lav madplan"* på Telegram, og intet skete. Søndagsspørgsmålet ("Hej! Ny madplan på vej.") var sendt 29/11, men AI-assistenten i appen gik i stå, så i tre døgn blev alle beskeder gemt til en AI-assistent, der ikke kørte ("Modtaget. AI-assistenten er ikke i gang …").
+
+- Er søndagsspørgsmålet det eneste, der venter, og kører hverken AI-assistenten eller madplanen i baggrunden, tager `claude -p` nu beskeden. Er den et svar på spørgsmålet (køleskab, rester, antal aftener) eller *"lav madplan"*, starter madplanen i baggrunden med beskeden. Andet besvares som normalt.
+- Kører AI-assistenten eller madplanen, eller venter en plan på "bestil", går svarene til den som før. Beholdningen røres stadig ikke af svar på spørgsmålet.
+
 ## 0.42.1 (28/11-2026)
 
 - **Batteri-% fra estimatet:** *"bil"*, `bil_status` og svar fra `claude -p` bruger nu `sensor.bil_batteri_estimat` (BMW's seneste % plus laderens kWh siden), som følger med under opladning. BMW's eget tal opdateres ikke under opladning, så 28/11 blev bilen ladet til 95 % i stedet for 80 %. Er estimatet unavailable, bruges BMW's tal med "(BMW, kan være gammelt)".

@@ -210,10 +210,20 @@ def _linje(b: dict) -> str:
     return f"[{tid}] {fra}: {tekst}" if tid else f"{fra}: {tekst}"
 
 
-def lav_prompt(navn: str, tekst: str, historik: list[dict], nu: str) -> str:
+# Søndagsspørgsmålet er sendt, men ingen AI kører og ingen plan er lavet (fundet 1/12: Majas
+# "Lav madplan" blev gemt til en AI-assistent, der ikke kørte, og intet skete).
+VENTER_PAA_MADPLAN = (
+    'Bemærk: botten har spurgt "Ny madplan på vej" (se ovenfor), men ingen madplan kører, og planen er ikke lavet. '
+    "Er beskeden et svar på det (fx hvad de har i køleskabet, rester eller antal aftener) eller et ønske om at "
+    "komme i gang med madplanen, så svar kun START_MADPLAN. Er det noget helt andet, så svar på det som normalt."
+)
+
+
+def lav_prompt(navn: str, tekst: str, historik: list[dict], nu: str, note: str = "") -> str:
     linjer = [_linje(b) for b in historik[-HISTORIK:]]
     tidligere = "\n".join(linjer) if linjer else "(ingen)"
-    return f"Nu: {nu}\n\nDe seneste beskeder i chatten:\n{tidligere}\n\nNy besked fra {navn}:\n{tekst}"
+    ekstra = f"\n\n{note}" if note else ""
+    return f"Nu: {nu}\n\nDe seneste beskeder i chatten:\n{tidligere}{ekstra}\n\nNy besked fra {navn}:\n{tekst}"
 
 
 async def _koer(argv: list[str]) -> tuple[int, str]:
@@ -234,13 +244,13 @@ async def _koer(argv: list[str]) -> tuple[int, str]:
 KOER = _koer  # byttes ud i testene
 
 
-async def besvar(navn: str, tekst: str, historik: list[dict], nu: str) -> str | None:
+async def besvar(navn: str, tekst: str, historik: list[dict], nu: str, note: str = "") -> str | None:
     """Claudes svar, eller None hvis det ikke lykkedes (så går beskeden til AI-assistenten som før).
     Logger kun fejltypen, aldrig beskeden eller svaret."""
     claude = find_claude()
     if not claude:
         return None
-    argv = kommando(claude, lav_prompt(navn, tekst, historik, nu), mcp_konfig())
+    argv = kommando(claude, lav_prompt(navn, tekst, historik, nu, note), mcp_konfig())
     try:
         kode, ud = await KOER(argv)
     except TimeoutError:

@@ -164,7 +164,7 @@
     "open_world_hint": false,
     "read_only_hint": false
    },
-   "description": "Planlagt undtagelse en bestemt dag: bilen skal være klar kl. `tid` (\"05:30\") den `dato`\n(ÅÅÅÅ-MM-DD), evt. ladet til `procent`. Lægges i kalenderen \"Bil afgang\" og erstatter en\neksisterende undtagelse samme dag.",
+   "description": "Planlagt undtagelse en bestemt dag: bilen skal være klar kl. `tid` (\"05:30\") den `dato`\n(ÅÅÅÅ-MM-DD), evt. ladet til `procent`. `tid` = \"ingen afgang\", når bilen slet ikke skal\nbruges den dag (lader i dagens billigste timer, ingen forvarmning). Lægges i kalenderen\n\"Bil afgang\" og erstatter en eksisterende undtagelse samme dag.",
    "input_schema": {
     "properties": {
      "dato": {

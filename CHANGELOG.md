@@ -1,5 +1,12 @@
 # Ændringer
 
+## 0.44.1 (3/12-2026)
+
+- **Ingen afgang:** *"jeg skal ikke bruge bilen lørdag"*, *"bilen holder fri i morgen"* og *"ingen afgang 24/12"* lægger en heldagsbegivenhed "Ingen afgang" i `calendar.bil_afgang`. Home Assistant lader så dagen igennem i de billigste timer og forvarmer ikke. Der er kun én undtagelse pr. dag, så en klar-tid samme dag slettes først, som ved "klar". En ugedag er den næste morgen med den ugedag, der ikke er gået endnu.
+- Fortrydes med *"klar normal"* eller en ny tid, som i dag. *"lad til 90 i nat"* overskriver den ikke.
+- *"bil"* og `bil_status` siger "Ingen afgang lørdag – lader i dagens billigste timer", når `input_boolean.bil_ingen_afgang` er on, eller når "Ingen afgang" står i kalenderen næste morgen. `input_boolean.bil_ingen_afgang` kan kun læses herfra.
+- "Ingen afgang" læses aldrig som en tid, hverken i kalenderen eller i listen ("søn 20/12 ingen afgang").
+- `bil_planlaeg` tager `tid="ingen afgang"`, så `claude -p` og AI-assistenten også kan det. Værktøjets beskrivelse er ændret, så AI-appen skal genstartes for at se det.
 ## 0.44.0 (2/12-2026)
 
 Julius 28/11: *"udbyg og gør det til at den fatter menneskesprog og ikke kun kommandoer"*, og begge telefoner må styre.

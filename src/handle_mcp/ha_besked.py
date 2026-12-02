@@ -10,6 +10,8 @@
   forvarmning til/fra      automatisk forvarmning
   forvarm under 5          temperaturgrænsen for automatikken
   oplad nu / stop opladning
+  ingen afgang lørdag      bilen skal ikke bruges den dag (også "skal ikke bruge bilen i morgen",
+                           "bilen holder fri 24/12"); fortrydes med "klar normal" eller en tid
 
 Fortolkningen er bevidst streng: kun hele, korte beskeder i præcis de former. Alt andet går
 videre som i dag (fri tekst til `claude -p` eller AI-assistenten).
@@ -41,13 +43,26 @@ _PCT = r"(?:\s+(?:lad(?:et)?\s+(?:op\s+)?til\s+)?(\d{2,3})\s*%)?"
 KLAR = re.compile(rf"^(?:bil(?:en)?\s+)?(?:skal\s+være\s+)?klar\s+{_TID}{_PCT}$")
 DATO = re.compile(rf"^(?:bil(?:en)?\s+)?(?:klar|undtagelse)\s+(?:den\s+)?(\d{{1,2}})[/.](\d{{1,2}})(?:[/.](\d{{2}}|\d{{4}}))?\s+{_TID}{_PCT}$")
 LAD = re.compile(r"^(?:lad|oplad)(?:\s+bilen)?\s+(?:op\s+)?til\s+(\d{2,3})\s*%?(\s+i\s+nat)?$")
+# "Ingen afgang" (2/12-2026): "jeg skal ikke bruge bilen lørdag", "bilen holder fri i morgen",
+# "ingen afgang 24/12". Dagen er i dag, i morgen, i overmorgen, en ugedag eller en dato.
+_DAG = (
+    r"(?:på\s+|den\s+)?(i\s+dag|i\s+morgen|i\s+overmorgen|mandag|tirsdag|onsdag|torsdag|fredag|lørdag|søndag"
+    r"|(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?)"
+)
+INGEN_AFGANG = (
+    re.compile(rf"^(?:(?:jeg|vi)\s+)?skal\s+ikke\s+bruge\s+bil(?:en)?\s+{_DAG}$"),
+    re.compile(rf"^{_DAG}\s+skal\s+(?:jeg|vi)\s+ikke\s+bruge\s+bil(?:en)?$"),
+    re.compile(rf"^bil(?:en)?\s+(?:holder\s+fri|har\s+fri|skal\s+ikke\s+bruges|bruges\s+ikke)\s+{_DAG}$"),
+    re.compile(rf"^(?:bil(?:en)?\s+)?ingen\s+afgang\s+{_DAG}$"),
+)
+UGEDAGE = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")
 FORVARM_UNDER = re.compile(r"^(?:automatisk\s+)?forvarm(?:ning)?\s+under\s+(-?\d{1,2})\s*(?:°\s*c?|grader)?$")
 
 
 @dataclass
 class Handling:
     # "status", "klar", "planlaeg", "undtagelser", "lad", "forvarm", "auto_forvarm",
-    # "forvarm_under", "oplad", "stop" eller "forbrug"
+    # "forvarm_under", "oplad", "stop", "forbrug" eller "ingen_afgang"
     hvad: str
     tid: time | None = None
     pct: int | None = None
@@ -142,6 +157,17 @@ def forbrug_periode(t: str, nu: datetime) -> tuple[str | None, str] | None:
     return None, ""
 
 
+def _afgangsdag(m: re.Match, nu: datetime) -> date | None:
+    """Dagen i et INGEN_AFGANG-match. En ugedag er den næste morgen med den ugedag, der ikke er gået."""
+    ord_ = " ".join(m.group(1).split())
+    if m.group(2):
+        return _dato(m.group(2), m.group(3), m.group(4), nu.date())
+    if ord_ in ("i dag", "i morgen", "i overmorgen"):
+        return nu.date() + timedelta(days=("i dag", "i morgen", "i overmorgen").index(ord_))
+    foerste = ha.naeste_morgen(nu)
+    return foerste + timedelta(days=(UGEDAGE.index(ord_) - foerste.weekday()) % 7)
+
+
 def fortolk(tekst: str, i_dag: date | None = None, nu: datetime | None = None) -> Handling | None:
     t = _rens(tekst)
     nu = nu or (datetime.combine(i_dag, time(12), ha.TIDSZONE) if i_dag else datetime.now(ha.TIDSZONE))
@@ -149,6 +175,10 @@ def fortolk(tekst: str, i_dag: date | None = None, nu: datetime | None = None) -
     if t not in OPLAD and (FORBRUG_ORD.search(t) or (PRIS_ORD.search(t) and LAD_ORD.search(t))) and len(t) <= 80:
         fp = forbrug_periode(t, nu)  # None: om forbrug, men ikke sikkert -> claude -p
         return Handling("forbrug", periode=fp[0], etiket=fp[1]) if fp else None
+    for moenster in INGEN_AFGANG:
+        if (m := moenster.match(t)) and len(t) <= 60:
+            d = _afgangsdag(m, nu)
+            return Handling("ingen_afgang", dato=d) if d else None
     if len(t) > 40:
         return None
     for saet, hvad in ((STATUS, "status"), (NORMAL, "klar"), (OPLAD, "oplad"), (STOP, "stop"), (UNDTAGELSER, "undtagelser"), (FORVARM, "forvarm")):
@@ -236,6 +266,8 @@ async def udfoer(h: Handling) -> str:
             return await ha.saet_klar(h.tid, pct=h.pct)
         if h.hvad == "planlaeg":
             return await ha.planlaeg(h.dato, h.tid, h.pct)  # type: ignore[arg-type]
+        if h.hvad == "ingen_afgang":
+            return await ha.ingen_afgang(h.dato)  # type: ignore[arg-type]
         if h.hvad == "undtagelser":
             return await ha.undtagelser()
         if h.hvad == "lad":

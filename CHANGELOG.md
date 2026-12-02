@@ -1,13 +1,33 @@
 # Ændringer
 
-## 0.43.0 (28/11-2026)
+## 0.44.0 (2/12-2026)
 
 Julius 28/11: *"udbyg og gør det til at den fatter menneskesprog og ikke kun kommandoer"*, og begge telefoner må styre.
 
 - **Varmepumpen fra Telegram i almindelig tale** (Panasonic i stuen, nyt modul `varme.py`). Uden AI: *"hvor varmt er der?"*, *"er varmen tændt?"*, *"hvad har varmen kostet i dag?"* (status: inde, ude, mål, drift, effekt, kWh og kr. i dag og i går), *"tænd varmen"*, *"sluk varmen"*, *"sæt varmen til 22"*, *"skru op for varmen"*, *"lidt koldere"*, *"vi lufter ud"* (kun blæs, høj), *"færdig med at lufte ud"*, *"sov godt"* / *"vi går i seng"* (slukker i 45 min og tænder igen som før), *"tænd varmen igen"*, *"varmepumpen larmer"* (stille), *"blæser på høj"*.
 - Alt andet om varmen, og alt med tid, betingelse eller nægtelse (*"sluk varmen kl. 22"*, *"det er koldt herinde"*), går til `claude -p` med de nye værktøjer `varme_status`, `varme_styr` og `varme_sov_godt`. Aldrig til beholdningen.
 - Kun `climate.stue_stue` (varme, luft ud, sluk, temperatur 16–30 °C, blæser, styrke), `script.varme_sov_godt` og `timer.varme_sov_godt` kan ændres herfra. Køl, affugt og auto kan ikke vælges. Vagten tillader kun de seks nye services.
+- Spørgsmål om varmepumpen besvares uden AI, også mens en madplan kører. Nævner beskeden et andet apparat (*"er lyset tændt i stuen?"*), går den til `claude -p` som før.
 - Kræver én genstart af Claude-appen (nye værktøjer).
+
+## 0.43.0 (2/12-2026)
+
+Julius 2/12: "kan man også altid ændre beholdning eller profilindstillinger fra Telegram?" Nej, der var to huller. Begge er lukket.
+
+- **Beholdningen virker altid:** *"har 2 kg kartofler"*, *"mælk er brugt"*, *"fortryd"* osv. retter nu beholdningen med det samme, også mens en madplan kører, en plan venter på "bestil", eller søndagsspørgsmålet venter. Mens en plan er i gang, gemmes beskeden desuden ulæst til AI-assistenten/madplanen som et svar. Beholdningen retter varer med samme navn, så det gør intet, at AI'en gemmer det samme bagefter. Tager ingen AI svaret lige nu, siges det som før.
+- **Profil og beholdning via `claude -p`:** `claude -p` må nu bruge `opdater_profil` og `opdater_beholdning` (kun lokale filer, aldrig butikkerne). Så virker *"sæt ugebudgettet til 1500"*, *"vi er 3 personer fremover"* og *"vi løb tør for mel"* fra Telegram. Claude læser profilen/beholdningen først, bruger aldrig `erstat_alt` og siger bagefter, hvad der er ændret. Kurven og madplanen kan stadig ikke ændres herfra, og der bestilles og betales aldrig.
+- Et ønske, der huskes i profilen (*"husk …"*, *"fremover …"*), gemmes stadig ordret uden AI, men går nu også til `claude -p`, så en indstilling kan rettes med det samme. Mens en madplan kører, går det til madplanen som før.
+
+## 0.42.3 (2/12-2026)
+
+- **Om hjemmet besvares altid** (Julius 2/12): nævner en besked lys, varme, strøm, døre, apparater eller bilen, mens en madplan kører, svarer `claude -p` på den med det samme. Er det alligevel et svar til madplanen (fx "tænd for ovnen til lasagnen"), svarer `claude -p` kun `TIL_MADPLAN`, og beskeden går til madplanen som før. Fejler `claude -p`, eller er grænsen nået, tager madplanen den også. Ordlisten er `ha_besked.HJEM_ORD`.
+
+## 0.42.2 (2/12-2026)
+
+Fundet 1/12: Maja skrev *"Lav madplan"* på Telegram, og intet skete. Søndagsspørgsmålet ("Hej! Ny madplan på vej.") var sendt 29/11, men AI-assistenten i appen gik i stå, så i tre døgn blev alle beskeder gemt til en AI-assistent, der ikke kørte ("Modtaget. AI-assistenten er ikke i gang …").
+
+- Er søndagsspørgsmålet det eneste, der venter, og kører hverken AI-assistenten eller madplanen i baggrunden, tager `claude -p` nu beskeden. Er den et svar på spørgsmålet (køleskab, rester, antal aftener) eller *"lav madplan"*, starter madplanen i baggrunden med beskeden. Andet besvares som normalt.
+- Kører AI-assistenten eller madplanen, eller venter en plan på "bestil", går svarene til den som før. Beholdningen røres stadig ikke af svar på spørgsmålet.
 
 ## 0.42.1 (28/11-2026)
 

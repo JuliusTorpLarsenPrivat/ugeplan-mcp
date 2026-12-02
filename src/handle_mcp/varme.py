@@ -212,6 +212,11 @@ VARME_ORD = re.compile(
 )
 # Handler om bilen (bil_*-kommandoerne i ha_besked.py), ikke varmepumpen.
 BIL = re.compile(r"\b(?:bil(?:en|ens)?|forvarm\w*|oplad\w*|lade\w*|lader\w*|ladning\w*|elbil\w*)\b")
+# Et andet apparat ("er lyset tændt i stuen?"): ikke varmepumpen, claude -p tager det.
+ANDET = re.compile(
+    r"\b(?:lys(?:et|ene)?|lamp\w*|pære\w*|dør\w*|vindue\w*|tv'?\w*|fjernsyn\w*|musik\w*|højtaler\w*|stikkontakt\w*"
+    r"|ovn\w*|opvask\w*|vaskemaskin\w*|tørretumbler\w*|gardin\w*|støvsuger\w*|kamera\w*|alarm\w*|lås\w*)\b"
+)
 # Tid, betingelse, nægtelse eller mere end én ting: ikke sikkert -> claude -p.
 USIKKER = re.compile(
     r"\b(?:ikke|lad være|hvorfor|hvis|når|indtil|i morgen|i aften|i nat|om \d+|kl\.?|klokken|efter|før|bagefter|og så|men)\b|\d{1,2}[:.]\d{2}"
@@ -241,7 +246,7 @@ def fortolk(tekst: str) -> Handling | None:
     t = _rens(tekst)
     sp = t.endswith("?")
     t = t.rstrip(" ?")
-    if len(t) > 80 or not VARME_ORD.search(t) or BIL.search(t):
+    if len(t) > 80 or not VARME_ORD.search(t) or BIL.search(t) or ANDET.search(t):
         return None
     if t in STATUS:
         return Handling("status")
@@ -279,7 +284,7 @@ def om_varmen(tekst: str) -> bool:
     """Handler beskeden om varmepumpen, uden at være en sikker handling? Så til claude -p
     (aldrig beholdningen: "sluk varmen kl. 22" er ikke en vare)."""
     t = _rens(tekst)
-    return bool(VARME_ORD.search(t)) and not BIL.search(t)
+    return bool(VARME_ORD.search(t)) and not BIL.search(t) and not ANDET.search(t)
 
 
 async def udfoer(h: Handling) -> str:

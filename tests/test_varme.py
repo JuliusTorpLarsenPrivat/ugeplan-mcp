@@ -87,6 +87,8 @@ def test_forstaar_almindelig_tale(tekst, hvad, ekstra):
         "det er koldt herinde",  # claude -p skønner
         "sluk",
         "forvarm bilen",
+        "Er lyset tændt i stuen?",  # et andet apparat i stuen
+        "sluk tv'et i stuen",
         "forvarm under 5 grader",
         "varm bilen op",
         "har 2 kg kartofler",

@@ -219,6 +219,14 @@ VENTER_PAA_MADPLAN = (
 )
 
 
+TIL_MADPLAN = "TIL_MADPLAN"
+MADPLAN_KOERER = (
+    "Bemærk: en madplan er i gang lige nu og venter måske på svar fra husstanden (se ovenfor). "
+    "Er beskeden et svar til madplanen (fx retter, antal, hvad de har hjemme, ja/nej til et forslag), "
+    "så svar kun TIL_MADPLAN. Handler den om hjemmet, bilen eller noget andet, så svar på den som normalt."
+)
+
+
 def lav_prompt(navn: str, tekst: str, historik: list[dict], nu: str, note: str = "") -> str:
     linjer = [_linje(b) for b in historik[-HISTORIK:]]
     tidligere = "\n".join(linjer) if linjer else "(ingen)"

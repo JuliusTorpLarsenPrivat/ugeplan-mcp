@@ -207,6 +207,22 @@ def om_bilen(tekst: str, historik: list[dict], nu: datetime | None = None) -> bo
     return False
 
 
+# Julius 2/12: "man kan skrive om ting i homeassistant altid". Mens en madplan kører, går beskeder
+# til den. Nævner beskeden hjemmet (lys, varme, strøm, døre, bilen …), spørges claude -p først.
+# Er det alligevel et svar til madplanen, siger claude -p det, og beskeden går til madplanen.
+HJEM_ORD = re.compile(
+    r"\b(?:home ?assistant|lys(?:et|ene)?|lampe\w*|tændt|slukket|tænd|sluk|varmepumpe\w*|gulvvarme\w*"
+    r"|radiator\w*|varmen|temperatur\w*|strøm\w*|solcelle\w*|dør(?:en|ene)?|hoveddør\w*|vindue\w*|låst|ulåst"
+    r"|alarm\w*|ventilation\w*|vaskemaskine\w*|opvaskemaskine\w*|tørretumbler\w*|støvsuger\w*|stikkontakt\w*"
+    r"|sensor\w*|luftfugtighed\w*)\b"
+)
+
+
+def om_hjemmet(tekst: str, historik: list[dict], nu: datetime | None = None) -> bool:
+    """Handler beskeden (sandsynligvis) om hjemmet i Home Assistant, bilen medregnet?"""
+    return bool(HJEM_ORD.search(_rens(tekst))) or om_bilen(tekst, historik, nu)
+
+
 async def udfoer(h: Handling) -> str:
     """Giver svaret til husstanden. Fejl siges kort, uden detaljer om tokenet."""
     try:

@@ -6,6 +6,7 @@ Fundet 1/12: Maja skrev *"Lav madplan"* på Telegram, og intet skete. Søndagssp
 
 - Er søndagsspørgsmålet det eneste, der venter, og kører hverken AI-assistenten eller madplanen i baggrunden, tager `claude -p` nu beskeden. Er den et svar på spørgsmålet (køleskab, rester, antal aftener) eller *"lav madplan"*, starter madplanen i baggrunden med beskeden. Andet besvares som normalt.
 - Kører AI-assistenten eller madplanen, eller venter en plan på "bestil", går svarene til den som før. Beholdningen røres stadig ikke af svar på spørgsmålet.
+- Om hjemmet besvares altid (Julius 2/12): nævner en besked lys, varme, strøm, døre, apparater eller bilen, mens en madplan kører, svarer `claude -p` på den med det samme. Er det alligevel et svar til madplanen (fx "tænd for ovnen til lasagnen"), svarer `claude -p` kun `TIL_MADPLAN`, og beskeden går til madplanen som før. Fejler `claude -p`, eller er grænsen nået, tager madplanen den også. Ordlisten er `ha_besked.HJEM_ORD`.
 
 ## 0.42.1 (28/11-2026)
 

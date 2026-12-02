@@ -758,13 +758,14 @@ async def test_claude_p_bruges_ikke_mens_ai_assistenten_er_i_gang(tg, claude):
     assert claude.kald == [] and tg.sendt[-1] == (1, "Modtaget.")
 
 
-async def test_claude_p_bruges_ikke_mens_madplanen_venter(tg, claude):
+async def test_claude_p_bruges_ikke_mens_ai_assistenten_venter_paa_svar(tg, claude):
     par(tg, 1)
     await telegram.hent_og_haandter(0)
     telegram._gem_besked(telegram.SENDT_AF, telegram.SPOERGSMAAL_START + " Hvad har I i køleskabet?", laest=True)
+    assert await telegram.vent_paa_svar(1) == []  # AI-assistenten kører og venter
     tg.besked(1, "vi har agurk og mel")
     await telegram.hent_og_haandter(0)
-    assert claude.kald == [] and tg.sendt[-1] == (1, telegram.IKKE_LYTTER)
+    assert claude.kald == [] and tg.sendt[-1] == (1, "Modtaget.")
 
 
 async def test_hoejst_20_koersler_i_timen(tg, claude):
@@ -932,3 +933,68 @@ def test_madplanen_taeller_som_ai_er_i_gang(tg, monkeypatch):
     monkeypatch.setenv("UGEPLAN_HEADLESS", "madplan")
     lokal.marker_claude_aktiv()
     assert lokal.sekunder_siden_claude() is not None
+
+
+# --- søndagsspørgsmålet, men ingen AI kører (fundet 1/12) ----------------------------------------
+# 29/11 sendte AI-appen "Hej! Ny madplan på vej." og gik i stå. Majas svar og hendes "Lav madplan"
+# 1/12 blev gemt til en AI-assistent, der ikke kørte, og intet skete i tre døgn.
+
+
+@pytest.fixture
+def spoergsmaal_uden_ai(tg):
+    import time
+
+    par(tg, 1, 2)
+    skriv("claude-aktiv", {"sidst": time.time() - 2 * 86400})  # AI-appen gik i stå for to døgn siden
+    telegram._gem_besked(telegram.SENDT_AF, telegram.SPOERGSMAAL_START + " Hvad har I i køleskabet?", laest=True)
+
+
+@pytest.mark.parametrize(
+    "tekst",
+    ["Lav madplan", "Hej vi har ikke særlig mange rester jeg har gulerødder så har jeg lidt selleri og en porre"],
+)
+async def test_lav_madplan_efter_spoergsmaalet_starter_den_naar_ingen_ai_koerer(tg, claude, baggrund, spoergsmaal_uden_ai, tekst):
+    from handle_mcp import claude_p
+
+    await telegram.hent_og_haandter(0)
+    tg.besked(2, tekst, navn="Maja")
+    assert (await telegram.hent_og_haandter(0))[-1] == "madplan startet af Maja via claude -p"
+    assert claude_p.VENTER_PAA_MADPLAN in claude.kald[-1][2]  # claude -p ved, at spørgsmålet venter
+    assert tekst in baggrund[-1][2]  # beskeden går med til madplanen
+    assert (2, claude_p.MADPLAN_TEKST.format(navn="Maja")) in tg.sendt
+    assert telegram.IKKE_LYTTER not in [t for _, t in tg.sendt]
+    assert telegram.antal_ulaeste() == 0
+
+
+async def test_andet_efter_spoergsmaalet_besvares_som_normalt(tg, claude, baggrund, spoergsmaal_uden_ai):
+    await telegram.hent_og_haandter(0)
+    claude.svar = "Strømmen koster 2,12 kr./kWh lige nu."
+    tg.besked(2, "Hvad er strømpriserne lige nu?", navn="Maja")
+    assert (await telegram.hent_og_haandter(0))[-1] == "fri tekst fra Maja besvaret af claude -p"
+    assert tg.sendt[-1] == (2, "Strømmen koster 2,12 kr./kWh lige nu.") and baggrund == []
+
+
+async def test_beholdningen_roeres_stadig_ikke_efter_spoergsmaalet(tg, claude, baggrund, spoergsmaal_uden_ai):
+    from handle_mcp import beholdning
+
+    await telegram.hent_og_haandter(0)
+    tg.besked(1, "har 2 kg kartofler")
+    await telegram.hent_og_haandter(0)
+    assert beholdning.hent() == []  # et svar på spørgsmålet, ikke en ændring af beholdningen
+
+
+async def test_madplan_i_baggrunden_tager_stadig_svarene(tg, claude, baggrund, spoergsmaal_uden_ai):
+    await telegram.hent_og_haandter(0)
+    tg.besked(2, "Lav madplan", navn="Maja")
+    await telegram.hent_og_haandter(0)
+    kald = len(claude.kald)
+    tg.besked(2, "vi er 2 alle aftener", navn="Maja")
+    assert (await telegram.hent_og_haandter(0))[-1].endswith(" gemt")
+    assert len(claude.kald) == kald and len(baggrund) == 1  # ikke en madplan mere
+
+
+async def test_uden_claude_p_er_det_som_foer(tg, spoergsmaal_uden_ai):
+    await telegram.hent_og_haandter(0)
+    tg.besked(2, "Lav madplan", navn="Maja")
+    await telegram.hent_og_haandter(0)
+    assert tg.sendt[-1] == (2, telegram.IKKE_LYTTER)

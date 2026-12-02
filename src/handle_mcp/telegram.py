@@ -550,16 +550,21 @@ async def haandter(opdatering: dict) -> str | None:
     # Om bilen, men ikke en sikker kommando ("slet undtagelsen igen", "slet den igen" efter en snak
     # om bilen): aldrig beholdningen. claude -p forstår den ud fra de seneste beskeder.
     bil_samtale = ha.sat_op() and ha_besked.om_bilen(tekst, laes("beskeder").get("beskeder", []))
-    if not bil_samtale and not plan_i_gang() and (handling := beholdning_besked.fortolk(tekst)):
+    if not bil_samtale and (handling := beholdning_besked.fortolk(tekst)):
         # Uden AI'en: "har 2 kg kartofler", "skudt et rådyr, ligger i fryseren", "fortryd".
-        # Mens en plan er i gang, er "vi har …" et svar til AI'en og bliver ikke rørt her.
+        # Altid, også mens en plan er i gang (Julius 2/12-2026). Så er "vi har …" også et svar til
+        # AI'en/madplanen og gemmes ulæst til den. Beholdningen retter varer med samme navn, så
+        # det gør intet, at AI'en gemmer det samme bagefter.
+        til_ai = plan_i_gang()
         svar = beholdning_besked.udfoer(handling)
-        _gem_besked(navn, tekst, laest=True)
+        _gem_besked(navn, tekst, laest=not til_ai)
         _gem_besked("handle-botten", svar, laest=True)
         await _videresend(chat_id, navn, tekst)
         for modtager in chats():
             await _svar(modtager, svar)
-        return f"beholdning ændret af {navn}"
+        if til_ai and (k := kvittering()) == IKKE_LYTTER:
+            await _svar(chat_id, k)  # svaret til planen venter: sig, at ingen AI tager det lige nu
+        return f"beholdning ændret af {navn}" + (" (også til AI'en)" if til_ai else "")
     if bil_samtale:
         log.info("besked fra %s handler om bilen: til claude -p med samtalen", navn)
     husket = False
@@ -575,8 +580,9 @@ async def haandter(opdatering: dict) -> str | None:
     i_gang = not venter and plan_i_gang()
     # Om hjemmet (lys, varme, bilen …) besvares altid, også mens en madplan kører (Julius 2/12).
     hjemmet = i_gang and ha.sat_op() and (bil_samtale or ha_besked.om_hjemmet(tekst, laes("beskeder").get("beskeder", [])))
-    if not husket and (not i_gang or hjemmet) and claude_p.slaaet_til():
-        if h := await _fri_tekst(chat_id, navn, tekst, venter, under_madplan=hjemmet):
+    if (not i_gang or hjemmet) and claude_p.slaaet_til():
+        # Et ønske, der er husket i profilen, går også til claude -p: det kan rette indstillingerne.
+        if h := await _fri_tekst(chat_id, navn, tekst, venter, under_madplan=hjemmet, husket=husket):
             return h
     _gem_besked(navn, tekst, husket=husket)
     await _videresend(chat_id, navn, tekst)
@@ -585,14 +591,14 @@ async def haandter(opdatering: dict) -> str | None:
 
 
 async def _fri_tekst(
-    chat_id: str, navn: str, tekst: str, venter_paa_madplan: bool = False, under_madplan: bool = False
+    chat_id: str, navn: str, tekst: str, venter_paa_madplan: bool = False, under_madplan: bool = False, husket: bool = False
 ) -> str | None:
     """Fri tekst, mens ingen AI-assistent er i gang (eller om hjemmet, mens en madplan kører): spørg
     claude -p og svar med det samme. None, hvis beskeden skal til AI-assistenten/madplanen som før."""
     if under_madplan and not claude_p.tag_plads():
         return None  # grænsen nået: madplanen tager den, som før
     if not under_madplan and not claude_p.tag_plads():
-        _gem_besked(navn, tekst)
+        _gem_besked(navn, tekst, husket=husket)
         await _videresend(chat_id, navn, tekst)
         await _svar(chat_id, claude_p.GRAENSE_TEKST)
         return f"fri tekst fra {navn}: grænsen for claude -p er nået"
@@ -603,13 +609,14 @@ async def _fri_tekst(
         pass
     nu = datetime.now(TIDSZONE)
     dag = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")[nu.weekday()]
-    note = claude_p.MADPLAN_KOERER if under_madplan else claude_p.VENTER_PAA_MADPLAN if venter_paa_madplan else ""
+    noter = [claude_p.MADPLAN_KOERER if under_madplan else claude_p.VENTER_PAA_MADPLAN if venter_paa_madplan else ""]
+    note = "\n\n".join(n for n in noter + [claude_p.HUSKET if husket else ""] if n)
     svar = await claude_p.besvar(navn, tekst, historik, f"{dag} {nu:%d/%m-%Y kl. %H.%M}", note)
     if under_madplan and (not svar or svar.strip(" .\n") in (claude_p.TIL_MADPLAN, claude_p.START_MADPLAN)):
         log.info("besked fra %s nævner hjemmet, men er til madplanen", navn)
         return None  # gemmes til madplanen/AI-assistenten som før
     if not svar:
-        _gem_besked(navn, tekst)
+        _gem_besked(navn, tekst, husket=husket)
         await _videresend(chat_id, navn, tekst)
         await _svar(chat_id, claude_p.FEJL_TEKST)
         return f"fri tekst fra {navn}: claude -p fejlede"

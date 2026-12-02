@@ -1,5 +1,9 @@
 # Ændringer
 
+## 0.42.3 (2/12-2026)
+
+- **Om hjemmet besvares altid** (Julius 2/12): nævner en besked lys, varme, strøm, døre, apparater eller bilen, mens en madplan kører, svarer `claude -p` på den med det samme. Er det alligevel et svar til madplanen (fx "tænd for ovnen til lasagnen"), svarer `claude -p` kun `TIL_MADPLAN`, og beskeden går til madplanen som før. Fejler `claude -p`, eller er grænsen nået, tager madplanen den også. Ordlisten er `ha_besked.HJEM_ORD`.
+
 ## 0.42.2 (2/12-2026)
 
 Fundet 1/12: Maja skrev *"Lav madplan"* på Telegram, og intet skete. Søndagsspørgsmålet ("Hej! Ny madplan på vej.") var sendt 29/11, men AI-assistenten i appen gik i stå, så i tre døgn blev alle beskeder gemt til en AI-assistent, der ikke kørte ("Modtaget. AI-assistenten er ikke i gang …").

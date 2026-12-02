@@ -572,8 +572,11 @@ async def haandter(opdatering: dict) -> str | None:
         except Exception as fejl:  # noqa: BLE001  beskeden må aldrig gå tabt
             log.warning("Kunne ikke gemme ønsket i profilen: %s", fejl)
     venter = _kun_spoergsmaalet()
-    if not husket and (venter or not plan_i_gang()) and claude_p.slaaet_til():
-        if h := await _fri_tekst(chat_id, navn, tekst, venter):
+    i_gang = not venter and plan_i_gang()
+    # Om hjemmet (lys, varme, bilen …) besvares altid, også mens en madplan kører (Julius 2/12).
+    hjemmet = i_gang and ha.sat_op() and (bil_samtale or ha_besked.om_hjemmet(tekst, laes("beskeder").get("beskeder", [])))
+    if not husket and (not i_gang or hjemmet) and claude_p.slaaet_til():
+        if h := await _fri_tekst(chat_id, navn, tekst, venter, under_madplan=hjemmet):
             return h
     _gem_besked(navn, tekst, husket=husket)
     await _videresend(chat_id, navn, tekst)
@@ -581,10 +584,14 @@ async def haandter(opdatering: dict) -> str | None:
     return f"besked fra {navn} gemt" + (" (også i profilen)" if husket else "")
 
 
-async def _fri_tekst(chat_id: str, navn: str, tekst: str, venter_paa_madplan: bool = False) -> str | None:
-    """Fri tekst, mens ingen AI-assistent er i gang: spørg claude -p og svar med det samme.
-    None, hvis det ikke lykkedes. Så gemmes beskeden til AI-assistenten som før."""
-    if not claude_p.tag_plads():
+async def _fri_tekst(
+    chat_id: str, navn: str, tekst: str, venter_paa_madplan: bool = False, under_madplan: bool = False
+) -> str | None:
+    """Fri tekst, mens ingen AI-assistent er i gang (eller om hjemmet, mens en madplan kører): spørg
+    claude -p og svar med det samme. None, hvis beskeden skal til AI-assistenten/madplanen som før."""
+    if under_madplan and not claude_p.tag_plads():
+        return None  # grænsen nået: madplanen tager den, som før
+    if not under_madplan and not claude_p.tag_plads():
         _gem_besked(navn, tekst)
         await _videresend(chat_id, navn, tekst)
         await _svar(chat_id, claude_p.GRAENSE_TEKST)
@@ -596,8 +603,11 @@ async def _fri_tekst(chat_id: str, navn: str, tekst: str, venter_paa_madplan: bo
         pass
     nu = datetime.now(TIDSZONE)
     dag = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")[nu.weekday()]
-    note = claude_p.VENTER_PAA_MADPLAN if venter_paa_madplan else ""
+    note = claude_p.MADPLAN_KOERER if under_madplan else claude_p.VENTER_PAA_MADPLAN if venter_paa_madplan else ""
     svar = await claude_p.besvar(navn, tekst, historik, f"{dag} {nu:%d/%m-%Y kl. %H.%M}", note)
+    if under_madplan and (not svar or svar.strip(" .\n") in (claude_p.TIL_MADPLAN, claude_p.START_MADPLAN)):
+        log.info("besked fra %s nævner hjemmet, men er til madplanen", navn)
+        return None  # gemmes til madplanen/AI-assistenten som før
     if not svar:
         _gem_besked(navn, tekst)
         await _videresend(chat_id, navn, tekst)

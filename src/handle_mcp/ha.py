@@ -16,6 +16,9 @@ de enheder, der står nedenfor (SKRIV):
   - forvarmning: `input_boolean.forvarm_bilen_nu` til (Mac-scriptet slukker selv), automatikken
     til/fra og temperaturgrænsen `input_number.forvarm_under`.
   - oplad nu / stop: trykker på EV Smart Chargings knapper for manuel start og stop
+  - gæsteladning (3/12-2026): `input_boolean.gaesteladning` til/fra. Home Assistant sætter selv
+    EV Smart Charging på pause, starter laderen, tæller gæstens kWh og kr. og slår den fra, når
+    kablet tages ud (automation "Bil: gæsteladning").
 27/11-2026: "Undtagelse i nat" (input_boolean.undtagelse_i_nat) bruges ikke længere; kun kalenderen.
 
 Varmepumpen (varme.py): tilstand, temperatur, blæser, styrke og "sov godt" på `climate.stue_stue`.
@@ -78,6 +81,10 @@ UDE = "sensor.stue_stue_outside_temperature"
 INGEN_AFGANG = "input_boolean.bil_ingen_afgang"
 INGEN_AFGANG_TITEL = "Ingen afgang"
 ELPRIS_CO2 = "sensor.energi_data_service_co2"  # g/kWh nu
+# Gæsteladning (PRD del 6, 3/12-2026): en gæst lader straks, i3'erens plan holder pause.
+GAEST = "input_boolean.gaesteladning"
+GAEST_KWH = "input_number.gaest_kwh"
+GAEST_KR = "input_number.gaest_kr"
 # Opladningsforbrug (Julius 27/11-2026), talt fra 26/11-2026: (navn, kWh, kr., kg CO2)
 FORBRUG = (
     ("Sidste opladning", "sensor.lader_energy_session", "input_number.ladning_sidste_kr", "input_number.ladning_sidste_co2"),
@@ -105,13 +112,13 @@ VARME_LAESER = (VARME, VARME_INDE, VARME_EFFEKT, VARME_KWH, VARME_KR, SOV_TIMER,
 LAESER = (
     *FASTE, SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER,
     LAD_STANDARD, MAAL_I_NAT, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE, INGEN_AFGANG,
-    ELPRIS_CO2, *(e for _, *enheder in FORBRUG for e in enheder), *VARME_LAESER,
+    ELPRIS_CO2, GAEST, GAEST_KWH, GAEST_KR, *(e for _, *enheder in FORBRUG for e in enheder), *VARME_LAESER,
 )  # fmt: skip
 KNAPPER = (START, STOP)
 # Det eneste, der kan ændres herfra: service -> de enheder, den må bruges på. Se også vagt.HA_STIER.
 SKRIV = {
-    "input_boolean/turn_on": {FORVARM_NU, AUTO_FORVARM},
-    "input_boolean/turn_off": {AUTO_FORVARM},
+    "input_boolean/turn_on": {FORVARM_NU, AUTO_FORVARM, GAEST},
+    "input_boolean/turn_off": {AUTO_FORVARM, GAEST},
     "input_number/set_value": {LAD_STANDARD, FORVARM_UNDER},
     "calendar/create_event": {KALENDER},
     "button/press": set(KNAPPER),
@@ -372,6 +379,7 @@ class Status:
     ude: float | None = None
     batteri_fra_bmw: bool = False  # estimatet var unavailable: BMW's tal, kan være gammelt
     ingen_afgang: bool = False  # input_boolean.bil_ingen_afgang er on, eller næste morgen er "Ingen afgang"
+    gaest: bool = False  # gæsteladning er i gang (i3'erens plan holder pause)
 
     def tekst(self) -> str:
         if self.ingen_afgang:
@@ -382,6 +390,8 @@ class Status:
         if self.maal is not None:
             standard = f" (standard {_pct(self.lad_standard)})" if self.lad_standard is not None and self.lad_standard != self.maal else ""
             linjer.append(f"Mål i nat: {_pct(self.maal)}{standard}.")
+        if self.gaest:
+            linjer.append("Gæsteladning er i gang: i3'erens plan holder pause, til kablet tages ud.")
         if self.lader_nu:
             linjer.append("Bilen lader nu.")
         elif self.planlagt and self.start and self.stop:
@@ -412,9 +422,9 @@ class Status:
 async def status(nu: datetime | None = None) -> Status:
     nu = nu or datetime.now(TIDSZONE)
     dag = naeste_morgen(nu)
-    enheder = (FASTE[dag.weekday()], SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER, MAAL_I_NAT, LAD_STANDARD, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE, INGEN_AFGANG)
+    enheder = (FASTE[dag.weekday()], SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER, MAAL_I_NAT, LAD_STANDARD, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE, INGEN_AFGANG, GAEST)
     *navne, begivenheder = await asyncio.gather(*(tilstand(e) for e in enheder), _begivenheder(dag, dag + timedelta(days=1)))
-    fast_t, slut, ladning, tilkoblet, estimat, batteri, elpris, lader, maal, standard, kommende, auto, under, ude, ingen = navne
+    fast_t, slut, ladning, tilkoblet, estimat, batteri, elpris, lader, maal, standard, kommende, auto, under, ude, ingen, gaest = navne
     b = _paa_dato(begivenheder, dag)
     if b and (m := BEGIVENHED.match(str(b["summary"]))):
         tid = f"{int(m.group(1)):02d}:{m.group(2)}"
@@ -442,6 +452,7 @@ async def status(nu: datetime | None = None) -> Status:
         forvarm_under=_tal(under.get("state")),
         ude=_tal(ude.get("state")),
         ingen_afgang=ingen.get("state") == "on" or bool(b and er_ingen_afgang(b.get("summary"))),
+        gaest=gaest.get("state") == "on",
     )
 
 
@@ -753,3 +764,24 @@ async def oplad(start: bool) -> str:
     if start:
         return "Opladningen er sendt til laderen. Den kan være et minut om at starte. Skriv 'stop opladning' for at stoppe."
     return "Stop er sendt til laderen. Den kan være et minut om at stoppe."
+
+
+async def gaesteladning(start: bool) -> str:
+    """Gæsteladning til eller fra. Resten (pause i EV Smart Charging, start/stop af laderen, kWh og
+    kr., besked i HA-appen) laver Home Assistant selv."""
+    til, kwh, kr = await asyncio.gather(tilstand(GAEST), tilstand(GAEST_KWH), tilstand(GAEST_KR))
+    i_gang = til.get("state") == "on"
+    hidtil = f"{_komma(_tal(kwh.get('state')) or 0, 1)} kWh, {_komma(_tal(kr.get('state')) or 0, 0)} kr."
+    if start:
+        if i_gang:
+            return f"Gæsteladning er allerede i gang ({hidtil} indtil nu). Skriv 'stop gæst' for at stoppe."
+        await _service("input_boolean/turn_on", GAEST)
+        return (
+            "Gæsteladning er startet: laderen lader straks, uanset strømpris, og i3'erens plan holder pause. "
+            "Den kan være et minut om at starte og slår sig selv fra, når kablet har været ude i 1 minut. "
+            "Skriv 'stop gæst' for at stoppe."
+        )
+    if not i_gang:
+        return "Gæsteladning er ikke i gang."
+    await _service("input_boolean/turn_off", GAEST)
+    return f"Gæsteladning er stoppet ({hidtil} indtil nu; laderens sidste kvarter kommer med i beskeden i HA-appen). i3'erens plan kører igen."

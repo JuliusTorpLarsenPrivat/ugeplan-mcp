@@ -1,5 +1,15 @@
 # Ændringer
 
+## 0.45.0 (3/12-2026)
+
+Julius 3/12: "Oplad gæstebil" (Smarthome PRD del 6). Home Assistant har fået kontakten `input_boolean.gaesteladning`, der sætter EV Smart Charging på pause, starter laderen straks, tæller gæstens kWh og kr. for sig og slår sig selv fra, når kablet tages ud.
+
+- **Faste beskeder uden AI:** *"oplad gæst"*, *"lad gæstebil"*, *"gæsteladning"*, *"start gæsteladning"* slår kontakten til; *"stop gæst"*, *"stop gæsteladning"*, *"gæsteladning fra"* slår den fra. Svaret siger, hvad der sker, og ved stop gæstens kWh og kr. indtil nu (det sidste kvarter kommer med i beskeden i HA-appen). Står den allerede til, startes den ikke igen.
+- *"bil"* og `bil_status` siger "Gæsteladning er i gang", når kontakten står til.
+- Kun `input_boolean.gaesteladning` er tilføjet til det, der må skrives (til/fra); `input_number.gaest_kwh` og `gaest_kr` læses kun.
+- Intet nyt MCP-værktøj, så Claude-appen skal **ikke** genstartes. `claude -p` henviser til de faste beskeder. "Gæst" tæller som bil-snak, så tvetydige beskeder om gæsten går til `claude -p`, ikke beholdningen.
+- Virker uden ændring mod en Home Assistant uden gæsteladning (status som før).
+
 ## 0.44.1 (3/12-2026)
 
 - **Ingen afgang:** *"jeg skal ikke bruge bilen lørdag"*, *"bilen holder fri i morgen"* og *"ingen afgang 24/12"* lægger en heldagsbegivenhed "Ingen afgang" i `calendar.bil_afgang`. Home Assistant lader så dagen igennem i de billigste timer og forvarmer ikke. Der er kun én undtagelse pr. dag, så en klar-tid samme dag slettes først, som ved "klar". En ugedag er den næste morgen med den ugedag, der ikke er gået endnu.

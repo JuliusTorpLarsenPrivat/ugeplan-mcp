@@ -17,7 +17,7 @@ def madplan_koerer(monkeypatch, tg):  # noqa: F811
 
 
 @pytest.mark.parametrize(
-    "tekst", ["Er lyset tændt i stuen?", "Kører varmepumpen?", "Er hoveddøren låst?", "Hvor meget batteri har bilen?"]
+    "tekst", ["Er lyset tændt i stuen?", "Er hoveddøren låst?", "Hvor meget batteri har bilen?"]
 )
 async def test_om_hjemmet_besvares_mens_madplanen_koerer(tg, bil, claude, madplan_koerer, tekst):  # noqa: F811
     await telegram.hent_og_haandter(0)
@@ -65,3 +65,15 @@ async def test_claude_fejler_saa_tager_madplanen_den(tg, bil, claude, madplan_ko
 )
 def test_om_hjemmet(tekst, ventet):
     assert ha_besked.om_hjemmet(tekst, []) is ventet
+
+
+async def test_varmepumpen_klares_uden_ai_mens_madplanen_koerer(tg, bil, claude, madplan_koerer, monkeypatch):  # noqa: F811
+    from handle_mcp import varme
+
+    async def status():
+        return varme.Status("heat", False, 21, 20, 0, None, None, None, None, None, None, None)
+
+    monkeypatch.setattr(varme, "status", status)
+    await telegram.hent_og_haandter(0)
+    assert await _skriv(tg, "Kører varmepumpen?") == "varme (status) fra Julius"
+    assert not claude.kald and telegram.antal_ulaeste() == 0

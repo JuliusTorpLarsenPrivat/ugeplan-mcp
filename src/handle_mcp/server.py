@@ -536,12 +536,15 @@ async def bil_lad_til(procent: int, kun_i_nat: bool = False) -> Any:
 @vaerktoej(ENGANG_BIL)
 async def bil_planlaeg(dato: str, tid: str, procent: int | None = None) -> Any:
     """Planlagt undtagelse en bestemt dag: bilen skal være klar kl. `tid` ("05:30") den `dato`
-    (ÅÅÅÅ-MM-DD), evt. ladet til `procent`. Lægges i kalenderen "Bil afgang" og erstatter en
-    eksisterende undtagelse samme dag."""
+    (ÅÅÅÅ-MM-DD), evt. ladet til `procent`. `tid` = "ingen afgang", når bilen slet ikke skal
+    bruges den dag (lader i dagens billigste timer, ingen forvarmning). Lægges i kalenderen
+    "Bil afgang" og erstatter en eksisterende undtagelse samme dag."""
     try:
         dag = date.fromisoformat(dato.strip())
     except ValueError:
         raise ToolError('Skriv datoen som "2026-12-05".') from None
+    if ha.er_ingen_afgang(tid):
+        return await _bil(ha.ingen_afgang(dag))
     h = ha_besked.fortolk(f"klar {tid}")
     if not h or h.hvad != "klar" or h.tid is None:
         raise ToolError('Skriv tiden som "05:30".')

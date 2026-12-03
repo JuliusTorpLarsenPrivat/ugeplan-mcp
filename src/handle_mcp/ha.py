@@ -72,6 +72,11 @@ FORVARM_NU = "input_boolean.forvarm_bilen_nu"
 AUTO_FORVARM = "input_boolean.automatisk_forvarmning"
 FORVARM_UNDER = "input_number.forvarm_under"
 UDE = "sensor.stue_stue_outside_temperature"
+# "Ingen afgang" (HA 2/12-2026): en heldagsbegivenhed med præcis denne titel i bilens kalender. Så
+# sætter automatiseringen sluttiden til 23:45, slår INGEN_AFGANG til (ingen forvarmning) og lader
+# dagen igennem i de billigste timer.
+INGEN_AFGANG = "input_boolean.bil_ingen_afgang"
+INGEN_AFGANG_TITEL = "Ingen afgang"
 ELPRIS_CO2 = "sensor.energi_data_service_co2"  # g/kWh nu
 # Opladningsforbrug (Julius 27/11-2026), talt fra 26/11-2026: (navn, kWh, kr., kg CO2)
 FORBRUG = (
@@ -99,7 +104,7 @@ VARME_LAESER = (VARME, VARME_INDE, VARME_EFFEKT, VARME_KWH, VARME_KR, SOV_TIMER,
 
 LAESER = (
     *FASTE, SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER,
-    LAD_STANDARD, MAAL_I_NAT, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE,
+    LAD_STANDARD, MAAL_I_NAT, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE, INGEN_AFGANG,
     ELPRIS_CO2, *(e for _, *enheder in FORBRUG for e in enheder), *VARME_LAESER,
 )  # fmt: skip
 KNAPPER = (START, STOP)
@@ -282,9 +287,15 @@ async def _begivenheder(fra: date, til: date) -> list[dict]:
 BEGIVENHED = re.compile(r"^\s*(\d{1,2}):(\d{2})(?:\s+(\d{2,3})\s*%)?")
 
 
+def er_ingen_afgang(titel: object) -> bool:
+    return " ".join(str(titel or "").split()).lower() == INGEN_AFGANG_TITEL.lower()
+
+
 def _paa_dato(begivenheder: list[dict], dag: date) -> dict | None:
+    """Dagens undtagelse: en klar-tid ("07:30 100%") eller "Ingen afgang". Én pr. dag."""
     for b in begivenheder:
-        if str((b.get("start") or {}).get("date", "")) == dag.isoformat() and BEGIVENHED.match(str(b.get("summary", ""))):
+        titel = str(b.get("summary", ""))
+        if str((b.get("start") or {}).get("date", "")) == dag.isoformat() and (BEGIVENHED.match(titel) or er_ingen_afgang(titel)):
             return b
     return None
 
@@ -360,10 +371,14 @@ class Status:
     forvarm_under: float | None = None
     ude: float | None = None
     batteri_fra_bmw: bool = False  # estimatet var unavailable: BMW's tal, kan være gammelt
+    ingen_afgang: bool = False  # input_boolean.bil_ingen_afgang er on, eller næste morgen er "Ingen afgang"
 
     def tekst(self) -> str:
-        hvilken = "undtagelse, kun denne gang" if self.planlagt_undtagelse else f"fast tid {self.dag}"
-        linjer = [f"Bilen skal være klar kl. {self.klar} ({hvilken})."]
+        if self.ingen_afgang:
+            linjer = [f"Ingen afgang {self.dag} – lader i dagens billigste timer."]
+        else:
+            hvilken = "undtagelse, kun denne gang" if self.planlagt_undtagelse else f"fast tid {self.dag}"
+            linjer = [f"Bilen skal være klar kl. {self.klar} ({hvilken})."]
         if self.maal is not None:
             standard = f" (standard {_pct(self.lad_standard)})" if self.lad_standard is not None and self.lad_standard != self.maal else ""
             linjer.append(f"Mål i nat: {_pct(self.maal)}{standard}.")
@@ -397,9 +412,9 @@ class Status:
 async def status(nu: datetime | None = None) -> Status:
     nu = nu or datetime.now(TIDSZONE)
     dag = naeste_morgen(nu)
-    enheder = (FASTE[dag.weekday()], SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER, MAAL_I_NAT, LAD_STANDARD, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE)
+    enheder = (FASTE[dag.weekday()], SLUTTID, LADNING, SAT_TIL, BATTERI_ESTIMAT, BATTERI, ELPRIS, LADER, MAAL_I_NAT, LAD_STANDARD, KOMMENDE, AUTO_FORVARM, FORVARM_UNDER, UDE, INGEN_AFGANG)
     *navne, begivenheder = await asyncio.gather(*(tilstand(e) for e in enheder), _begivenheder(dag, dag + timedelta(days=1)))
-    fast_t, slut, ladning, tilkoblet, estimat, batteri, elpris, lader, maal, standard, kommende, auto, under, ude = navne
+    fast_t, slut, ladning, tilkoblet, estimat, batteri, elpris, lader, maal, standard, kommende, auto, under, ude, ingen = navne
     b = _paa_dato(begivenheder, dag)
     if b and (m := BEGIVENHED.match(str(b["summary"]))):
         tid = f"{int(m.group(1)):02d}:{m.group(2)}"
@@ -426,6 +441,7 @@ async def status(nu: datetime | None = None) -> Status:
         auto_forvarm={"on": True, "off": False}.get(auto.get("state")),
         forvarm_under=_tal(under.get("state")),
         ude=_tal(ude.get("state")),
+        ingen_afgang=ingen.get("state") == "on" or bool(b and er_ingen_afgang(b.get("summary"))),
     )
 
 
@@ -454,16 +470,16 @@ def _dashboard(b: dict, dag: date, nu: datetime, fejl: HAFejl) -> HAFejl:
     return HAFejl(f"{fejl} Undtagelsen {_hvornaar(dag, nu)} ({b.get('summary')}) står der stadig. Slet den under Planlagte undtagelser på dashboardet.")
 
 
-async def planlaeg(dag: date, tid: time, pct: int | None = None, nu: datetime | None = None) -> str:
-    """Undtagelse en bestemt morgen: en heldagsbegivenhed i bilens kalender. Én pr. dag: en
-    eksisterende slettes først."""
-    nu = nu or datetime.now(TIDSZONE)
+def _tjek_dag(dag: date, nu: datetime) -> None:
     if dag < naeste_morgen(nu):
-        raise HAFejl(f"{dato_tekst(dag)} er allerede gået.")
+        raise HAFejl(f"{dato_tekst(dag)} er allerede gået." if dag < nu.date() else f"Morgenen {_hvornaar(dag, nu)} er allerede gået.")
     if dag > nu.date() + timedelta(days=366):
         raise HAFejl("Det er mere end et år frem.")
-    pct = _tjek_pct(pct) if pct is not None else None
-    titel = f"{tid.hour:02d}:{tid.minute:02d}" + (f" {pct}%" if pct is not None else "")
+
+
+async def _laeg(dag: date, titel: str, nu: datetime) -> str:
+    """Læg `titel` som dagens undtagelse. Én pr. dag: en eksisterende slettes først. Giver
+    " (erstatter …)" eller ""."""
     erstattet = ""
     if b := _paa_dato(await _begivenheder(dag, dag + timedelta(days=1)), dag):
         try:
@@ -472,8 +488,31 @@ async def planlaeg(dag: date, tid: time, pct: int | None = None, nu: datetime | 
             raise _dashboard(b, dag, nu, fejl) from None
         erstattet = f" (erstatter {b.get('summary')})"
     await _service("calendar/create_event", KALENDER, summary=titel, start_date=dag.isoformat(), end_date=(dag + timedelta(days=1)).isoformat())
+    return erstattet
+
+
+async def planlaeg(dag: date, tid: time, pct: int | None = None, nu: datetime | None = None) -> str:
+    """Undtagelse en bestemt morgen: en heldagsbegivenhed i bilens kalender. Én pr. dag: en
+    eksisterende slettes først."""
+    nu = nu or datetime.now(TIDSZONE)
+    _tjek_dag(dag, nu)
+    pct = _tjek_pct(pct) if pct is not None else None
+    titel = f"{tid.hour:02d}:{tid.minute:02d}" + (f" {pct}%" if pct is not None else "")
+    erstattet = await _laeg(dag, titel, nu)
     ladet = f", ladet til {pct} %" if pct is not None else ""
     return f"Bilen skal være klar kl. {_hhmm(titel)} {_hvornaar(dag, nu)}{ladet} (kun denne gang){erstattet}." + _planlaegning(dag, nu)
+
+
+async def ingen_afgang(dag: date, nu: datetime | None = None) -> str:
+    """Bilen skal ikke bruges `dag`: "Ingen afgang" i kalenderen (erstatter en klar-tid samme dag).
+    Fortrydes med "klar normal" eller en ny tid."""
+    nu = nu or datetime.now(TIDSZONE)
+    _tjek_dag(dag, nu)
+    erstattet = await _laeg(dag, INGEN_AFGANG_TITEL, nu)
+    return (
+        f"Ingen afgang {_hvornaar(dag, nu)}{erstattet}: bilen lades i dagens billigste timer og forvarmes ikke. "
+        f'Skriv "klar normal" eller en tid for at fortryde.' + _planlaegning(dag, nu)
+    )
 
 
 async def saet_klar(tid: time | None, nu: datetime | None = None, pct: int | None = None) -> str:
@@ -502,6 +541,8 @@ async def lad_til(pct: int, kun_i_nat: bool = False, nu: datetime | None = None)
         await _service("input_number/set_value", LAD_STANDARD, value=pct)
         return f"Bilen lades nu til {pct} % hver nat (undtagelser kan sætte andet)."
     s = await status(nu)
+    if s.planlagt_undtagelse and er_ingen_afgang(s.planlagt_undtagelse):
+        raise HAFejl(f'Der er ingen afgang {_hvornaar(naeste_morgen(nu), nu)}. Skriv en tid med %, fx "klar 7 {pct}%".')
     return await planlaeg(naeste_morgen(nu), datetime.strptime(s.klar, "%H.%M").time(), pct, nu)
 
 

@@ -68,3 +68,61 @@ async def test_404_giver_klar_fejl(monkeypatch):
     monkeypatch.setattr(opskrifter_web, "_transport", httpx.MockTransport(lambda r: httpx.Response(404)))
     with pytest.raises(ToolError, match="404"):
         await server.hent_opskrift_fra_link("https://www.arla.dk/opskrifter/findes-ikke/")
+
+
+# Julius 5/12-2026: alt skal købes, også tilbehør og topping, og der skal siges til, hvis
+# opskriften ikke kan ses helt.
+TOPPING_UDENFOR = JSONLD.replace("</head>", """</head><body><h3>Topping</h3><ul><li>50 g ristede mandler</li>
+<li>1 bundt persille</li></ul><h3>Fremgangsmåde</h3><ol><li>Steg kødet</li></ol></body>""")
+TOPPING_MED = JSONLD.replace('"3 fed hvidløg &amp; salt"', '"3 fed hvidløg &amp; salt","50 g ristede mandler"').replace(
+    "</head>", "</head><h3>Topping</h3><ul><li>50 g ristede mandler</li></ul>"
+)
+
+
+def test_topping_uden_for_listen_giver_advarsel():
+    o = laes_side(TOPPING_UDENFOR, "https://x", "test")
+    assert len(o.advarsler) == 1
+    assert '"Topping"' in o.advarsler[0] and "50 g ristede mandler; 1 bundt persille" in o.advarsler[0]
+
+
+def test_topping_i_listen_giver_ingen_advarsel():
+    assert laes_side(TOPPING_MED, "https://x", "test").advarsler == []
+
+
+def test_laast_indhold_giver_advarsel():
+    o = laes_side(MICRODATA + "<p>Log ind for at se hele opskriften</p>", "https://x", "test")
+    assert any("låst indhold" in a for a in o.advarsler)
+
+
+def test_for_mange_ingredienser_giver_advarsel():
+    mange = "".join(f'<li itemprop="recipeIngredient">{i} g ting{i}</li>' for i in range(70))
+    o = laes_side(mange, "https://x", "test")
+    assert len(o.ingredienser) == opskrifter_web.MAKS_INGREDIENSER and "70 ingredienser" in o.advarsler[0]
+
+
+def test_serveringsforslag_fra_valdemarsro():
+    side = MICRODATA + """<h3>Forslag til servering</h3><div><span class="post-list-item-title"><a href="https://www.valdemarsro.dk/tomatsalsa/">Tomatsalsa</a></span>
+<span class="post-list-item-title"><a href="https://www.fremmed.dk/x/">Fremmed</a></span></div>"""
+    o = laes_side(side, "https://www.valdemarsro.dk/tacos/", "Valdemarsro")
+    assert o.serveringsforslag == [{"navn": "Tomatsalsa", "link": "https://www.valdemarsro.dk/tomatsalsa/"}]
+    assert o.advarsler == []  # "Forslag til servering" er ikke et manglende afsnit
+
+
+@pytest.mark.parametrize("link", ["https://www.madbanditten.dk/hasselback-kylling/", "https://gourministeriet.dk/butter-chicken/"])
+def test_nye_sider_er_tilladt(link):
+    from handle_mcp import vagt
+
+    url = httpx.URL(link)
+    assert url.host in opskrifter_web.SIDER and url.host in vagt.TILLADTE_VAERTER
+
+
+async def test_403_beder_om_ingredienslisten(monkeypatch):
+    monkeypatch.setattr(opskrifter_web, "_transport", httpx.MockTransport(lambda r: httpx.Response(403)))
+    with pytest.raises(ToolError, match="Gourministeriet afviste hentningen"):
+        await server.hent_opskrift_fra_link("https://gourministeriet.dk/butter-chicken/")
+
+
+def test_fremgangsmaade_under_sauce_er_ingen_advarsel():
+    # fundet live på Gourministeriet: "Saucen" var en overskrift i fremgangsmåden
+    side = JSONLD.replace("</head>", "</head><h3>Saucen</h3><ol><li>Varm mascarponen op i en gryde og smelt osten heri.</li></ol>")
+    assert laes_side(side, "https://x", "test").advarsler == []

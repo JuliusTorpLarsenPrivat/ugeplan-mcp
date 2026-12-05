@@ -1,7 +1,14 @@
 """Opskrifter fra de sider, I stoler på.
 
 Claude finder retter med sin websøgning og henter dem her fra et link. Kun disse sider er
-tilladt (også i vagt.py): Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh og Årstiderne.
+tilladt (også i vagt.py): Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh, Årstiderne,
+Madbanditten og Gourministeriet (Gourministeriet afviser indimellem hentningen med 403; så siger
+fejlen: prøv igen, eller bed husstanden sende ingredienslisten).
+
+Alle ingredienser skal med, også tilbehør, topping og dressing. Kan siden ikke læses helt (fx
+et afsnit "Topping" uden for ingredienslisten, låst indhold eller for mange linjer), står det i
+`advarsler`. "Forslag til servering" (Valdemarsro) er egne opskrifter: de står i
+`serveringsforslag` med link, så Claude kan hente dem, hvis menuen nævner dem.
 
 Siderne viser opskrifter på fire måder, som prøves i rækkefølge:
   1. schema.org Recipe som JSON-LD (Madens Verden, Årstiderne, HelloFresh)
@@ -34,6 +41,10 @@ SIDER = {
     "hellofresh.dk": "HelloFresh",
     "www.aarstiderne.com": "Årstiderne",
     "aarstiderne.com": "Årstiderne",
+    "www.madbanditten.dk": "Madbanditten",
+    "madbanditten.dk": "Madbanditten",
+    "www.gourministeriet.dk": "Gourministeriet",
+    "gourministeriet.dk": "Gourministeriet",
 }
 MAKS_INGREDIENSER = 60
 _transport: httpx.AsyncBaseTransport | None = None  # kun til test
@@ -51,6 +62,8 @@ class WebOpskrift:
     personer: int | None
     tid_minutter: int | None
     ingredienser: list[str] = field(default_factory=list)
+    advarsler: list[str] = field(default_factory=list)
+    serveringsforslag: list[dict[str, str]] = field(default_factory=list)
 
 
 def _tekst(s: str) -> str:
@@ -94,8 +107,66 @@ def _navn(side: str) -> str:
     return "Opskrift"
 
 
+# Afsnit, der hører til retten, men som nogle sider skriver uden for ingredienslisten
+EKSTRA_AFSNIT = re.compile(r"tilbehør|topping|dressing|drys|pynt|garniture|til servering|sauce|sovs|salsa", re.I)
+LAAST = re.compile(r"log ind for at se|kun for (?:abonnenter|medlemmer)|bliv medlem for at|køb adgang|låst opskrift", re.I)
+_OVERSKRIFT = re.compile(r"<(h[2-6]|strong|b)\b[^>]*>(.*?)</\1>", re.S | re.I)
+
+
 def laes_side(side: str, link: str, kilde: str) -> WebOpskrift:
-    """Find opskriften i sidens HTML (de fire måder, se øverst)."""
+    """Find opskriften i sidens HTML (de fire måder, se øverst), og sig til, hvis noget mangler."""
+    o = _laes_ingredienser(side, link, kilde)
+    o.advarsler += _manglende_afsnit(side, o.ingredienser)
+    if LAAST.search(_tekst(side)):
+        o.advarsler.append("Siden ser ud til at have låst indhold: opskriften er måske ikke hel. Tjek den selv.")
+    o.serveringsforslag = _serveringsforslag(side, link)
+    return o
+
+
+def _ens(a: str) -> str:
+    return re.sub(r"[^a-zæøå]+", " ", a.lower()).strip()
+
+
+def _manglende_afsnit(side: str, ingredienser: list[str]) -> list[str]:
+    """Afsnit som "Topping" eller "Tilbehør" med en liste, hvis linjer ikke er i ingredienserne."""
+    kendte = {_ens(x) for x in ingredienser}
+    advarsler = []
+    for m in _OVERSKRIFT.finditer(side):
+        titel = _tekst(m.group(2))
+        if not titel or len(titel) > 60 or "forslag" in titel.lower() or not EKSTRA_AFSNIT.search(titel):
+            continue
+        rest = side[m.end() : m.end() + 4000]
+        naeste = _OVERSKRIFT.search(rest)
+        blok = rest[: naeste.start()] if naeste else rest
+        linjer = [t for t in (_tekst(x) for x in re.findall(r"<li[^>]*>(.*?)</li>", blok, re.S)) if _ligner_ingrediens(t)]
+        mangler = [t for t in linjer if _ens(t) not in kendte]
+        if mangler and len(mangler) == len(linjer):
+            vis = "; ".join(mangler[:8])
+            advarsler.append(f"Afsnittet \"{titel}\" er ikke med i ingredienserne: {vis}. Køb det med, hvis det hører til retten.")
+    return advarsler
+
+
+def _ligner_ingrediens(t: str) -> bool:
+    """"50 g mandler" ja, "Varm mascarponen op i en gryde og smelt osten heri." nej (fremgangsmåde)."""
+    return bool(t) and len(t) <= 80 and len(t.split()) <= 8 and not t.rstrip().endswith((".", "!"))
+
+
+def _serveringsforslag(side: str, link: str) -> list[dict[str, str]]:
+    """Valdemarsros "Forslag til servering": egne opskrifter med link (fx tomatsalsa til tacos)."""
+    m = re.search(r">\s*Forslag til servering\s*<", side)
+    if not m:
+        return []
+    vaert = httpx.URL(link).host if link.startswith("http") else None
+    fund = []
+    for href, navn in re.findall(r'post-list-item-title[^>]*>\s*<a href="([^"]+)"[^>]*>(.*?)</a>', side[m.end() : m.end() + 30000], re.S):
+        if vaert and httpx.URL(href).host != vaert:
+            continue
+        if (n := _tekst(navn)) and all(f["link"] != href for f in fund):
+            fund.append({"navn": n, "link": href})
+    return fund[:10]
+
+
+def _laes_ingredienser(side: str, link: str, kilde: str) -> WebOpskrift:
     # 1. JSON-LD
     for blok in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", side, re.S | re.I):
         try:
@@ -144,6 +215,9 @@ def _byg(navn, kilde, link, yield_, tid, ingredienser, side) -> WebOpskrift:
             rene.append(t[:150])
     if not rene:
         raise OpskriftFejl("Ingredienslisten var tom.")
+    advarsler = []
+    if len(rene) > MAKS_INGREDIENSER:
+        advarsler.append(f"Opskriften har {len(rene)} ingredienser; kun de første {MAKS_INGREDIENSER} er med. Tjek resten på siden.")
     return WebOpskrift(
         navn=_tekst(str(navn)) if navn else _navn(side),
         kilde=kilde,
@@ -151,6 +225,7 @@ def _byg(navn, kilde, link, yield_, tid, ingredienser, side) -> WebOpskrift:
         personer=_personer(yield_),
         tid_minutter=_minutter(tid),
         ingredienser=rene[:MAKS_INGREDIENSER],
+        advarsler=advarsler,
     )
 
 
@@ -170,6 +245,11 @@ async def hent(link: str) -> WebOpskrift:
             svar = await send(klient, "GET", str(url))
     except (httpx.HTTPError, VagtFejl) as fejl:
         raise OpskriftFejl(f"Kunne ikke hente opskriften: {fejl}") from None
+    if svar.status_code in (401, 403):
+        raise OpskriftFejl(
+            f"{SIDER[url.host]} afviste hentningen (svar {svar.status_code}). Prøv igen om lidt; ellers bed os "
+            "sende ingredienslisten (kopieret fra siden, også tilbehør og topping), eller vælg en anden side."
+        )
     if svar.status_code != 200:
         raise OpskriftFejl(f"Siden svarede {svar.status_code}. Findes opskriften stadig?")
     return laes_side(svar.text, str(url), SIDER[url.host])

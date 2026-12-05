@@ -172,6 +172,7 @@ Skriv til botten:
 - *"undtagelser"*: de næste planlagte undtagelser
 - *"forvarm nu"*: klimaanlægget nu (slukker selv). *"forvarmning til"*/*"fra"*, *"forvarm under 5"*: automatikken
 - *"oplad nu"*, *"stop opladning"*: laderen kan være et minut om at reagere
+- *"oplad gæst"*, *"stop gæst"*: gæsteladning (kræver hjælperen `input_boolean.gaesteladning` og automatiseringen "Bil: gæsteladning" i Home Assistant). Gæsten lader straks, i3'erens plan holder pause og kommer igen, når kablet har været ude i 1 minut
 - Spørg om forbruget med almindelige ord, fx *"hvad har opladningen kostet?"*, *"hvor meget CO2 i år?"* eller *"er det billigt at lade nu?"*: kWh, kr., CO2 og kr./kWh pr. periode (fra 26/11-2026) og strømprisen nu
 
 Varmepumpen (Panasonic i stuen, `climate.stue_stue`, og "sov godt"-scriptet fra Smarthome-projektet) forstår almindelig tale:

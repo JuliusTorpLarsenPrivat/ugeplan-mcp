@@ -10,6 +10,7 @@
   forvarmning til/fra      automatisk forvarmning
   forvarm under 5          temperaturgrænsen for automatikken
   oplad nu / stop opladning
+  oplad gæst / stop gæst   gæsteladning: lader straks, i3'erens plan holder pause (3/12-2026)
   ingen afgang lørdag      bilen skal ikke bruges den dag (også "skal ikke bruge bilen i morgen",
                            "bilen holder fri 24/12"); fortrydes med "klar normal" eller en tid
 
@@ -29,6 +30,11 @@ STATUS = {"bil", "bilen", "status", "status bil", "bil status", "bilstatus", "st
 NORMAL = {"klar normal", "klar normalt", "fjern undtagelse", "fjern undtagelsen", "klar fast tid", "bil normal"}
 OPLAD = {"oplad nu", "lad nu", "start opladning", "start opladning nu", "oplad bilen nu", "lad bilen nu"}
 STOP = {"stop opladning", "stop opladningen", "stop ladning", "stop laderen", "stop oplad"}
+GAEST_START = {
+    "oplad gæst", "oplad gæsten", "oplad gæstebil", "oplad gæstebilen", "lad gæst", "lad gæsten", "lad gæstebil",
+    "lad gæstebilen", "gæsteladning", "gæsteladning til", "start gæsteladning", "start gæsteladning nu", "gæst oplad",
+}  # fmt: skip
+GAEST_STOP = {"stop gæst", "stop gæsten", "stop gæstebil", "stop gæstebilen", "stop gæsteladning", "gæsteladning fra", "stop gæsteladningen"}
 UNDTAGELSER = {"undtagelser", "planlagte undtagelser", "kommende undtagelser", "vis undtagelser", "bil undtagelser"}
 FORVARM = {"forvarm", "forvarm nu", "forvarm bilen", "forvarm bilen nu", "varm bilen op", "varm bilen op nu"}
 AUTO_TIL = {"forvarmning til", "automatisk forvarmning til", "slå forvarmning til", "slå automatisk forvarmning til"}
@@ -62,7 +68,7 @@ FORVARM_UNDER = re.compile(r"^(?:automatisk\s+)?forvarm(?:ning)?\s+under\s+(-?\d
 @dataclass
 class Handling:
     # "status", "klar", "planlaeg", "undtagelser", "lad", "forvarm", "auto_forvarm",
-    # "forvarm_under", "oplad", "stop", "forbrug" eller "ingen_afgang"
+    # "forvarm_under", "oplad", "stop", "forbrug", "ingen_afgang" eller "gaest"
     hvad: str
     tid: time | None = None
     pct: int | None = None
@@ -184,6 +190,8 @@ def fortolk(tekst: str, i_dag: date | None = None, nu: datetime | None = None) -
     for saet, hvad in ((STATUS, "status"), (NORMAL, "klar"), (OPLAD, "oplad"), (STOP, "stop"), (UNDTAGELSER, "undtagelser"), (FORVARM, "forvarm")):
         if t in saet:
             return Handling(hvad)
+    if t in GAEST_START or t in GAEST_STOP:
+        return Handling("gaest", til=t in GAEST_START)
     if SLET_UNDTAGELSE.match(t):
         return Handling("klar")
     if t in AUTO_TIL or t in AUTO_FRA:
@@ -212,7 +220,7 @@ def fortolk(tekst: str, i_dag: date | None = None, nu: datetime | None = None) -
 
 BIL_ORD = re.compile(
     r"\b(?:undtagelse\w*|bil(?:en|ens)?|opladning\w*|oplad\w*|lade\w*|lader\w*|ladning\w*|afgang\w*"
-    r"|kalender\w*|forvarm\w*|klar(?:-?tid\w*)?|batteri\w*|elbil\w*|forbrug\w*|co2|kwh|elpris\w*)\b"
+    r"|kalender\w*|forvarm\w*|gæst\w*|klar(?:-?tid\w*)?|batteri\w*|elbil\w*|forbrug\w*|co2|kwh|elpris\w*)\b"
 )
 TVETYDIG = re.compile(r"\b(?:den|det|dem|igen|i stedet|ja|nej|ok|okay|hellere|alligevel|også)\b")
 SAMTALE_MIN = 30  # så længe efter en snak om bilen gælder den som emnet
@@ -278,6 +286,8 @@ async def udfoer(h: Handling) -> str:
             return await ha.auto_forvarmning(h.til)
         if h.hvad == "forvarm_under":
             return await ha.forvarm_under(h.grader)  # type: ignore[arg-type]
+        if h.hvad == "gaest":
+            return await ha.gaesteladning(h.til)
         return await ha.oplad(start=h.hvad == "oplad")
     except ha.HAFejl as fejl:
         return f"Det lykkedes ikke: {fejl}"

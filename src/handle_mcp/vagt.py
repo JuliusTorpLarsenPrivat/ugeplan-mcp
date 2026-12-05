@@ -34,7 +34,8 @@ TILLADTE_VAERTER = {
     # opskriftssider, I stoler på (opskrifter_web.py). Kun læsning af offentlige opskrifter.
     "www.valdemarsro.dk", "valdemarsro.dk", "www.arla.dk", "arla.dk", "www.dr.dk", "dr.dk",
     "madensverden.dk", "www.madensverden.dk", "www.hellofresh.dk", "hellofresh.dk",
-    "www.aarstiderne.com", "aarstiderne.com",
+    "www.aarstiderne.com", "aarstiderne.com", "www.madbanditten.dk", "madbanditten.dk",
+    "www.gourministeriet.dk", "gourministeriet.dk",
 }  # fmt: skip
 
 # Små bogstaver. Står et af ordene i stien, sendes kaldet aldrig.

@@ -32,7 +32,7 @@ I kan se hinandens svar, og I behøver ikke vente på hinanden.
 - **Den kender leveringsreglerne.** Frister hos nemlig og Bilka, kun hjemlevering. Varer, der kommer senest kl. 17, rækker til samme aften. Aftenerne før levering trækkes fra køleskabet af sig selv.
 - **Jeres regler, ikke vores.** Budget, økologi, ting I ikke spiser, faste måltider og bestemte varer ("chokolade mindst 85 %") står i jeres egen profil. I ændrer den ved bare at sige det i Telegram ("husk, vi ikke kan lide fennikel").
 - **Grundige varevalg.** Mængden tæller ("500 g hakket oksekød"), pakker og tilbud regnes ud, og rå varer foretrækkes frem for færdigretter, panerede eller frosne varer.
-- **Opskrifter fra danske sider:** Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh, Årstiderne og nemlig.
+- **Opskrifter fra danske sider:** Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh, Årstiderne, Madbanditten, Gourministeriet og nemlig.
 
 ## Brug hele den eller kun dele af den
 
@@ -129,7 +129,7 @@ Forløbet er en lang samtale med mange værktøjskald. Jo bedre modellen er til 
 | `ugens_tilbud` | nej | Ugens tilbud i én butik |
 | `sammenlign_liste` | nej | Prissætter en liste i begge butikker med gebyrer og anbefaler den billigste løsning |
 | `soeg_opskrifter` / `hent_opskrift` | nej | nemligs opskrifter og varerne til dem |
-| `hent_opskrift_fra_link` | nej | Opskrift fra Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh eller Årstiderne |
+| `hent_opskrift_fra_link` | nej | Opskrift fra Valdemarsro, Arla, DR Mad, Madens Verden, HelloFresh, Årstiderne, Madbanditten eller Gourministeriet; med `advarsler`, hvis noget mangler |
 | `vis_kurv` | nej | Kurv, gebyrer og minimumskøb |
 | `saet_antal_i_kurv` | **ja, kun kurven** | Sætter antal af en vare |
 | `fyld_kurv_fra_madplan` | **ja, kun kurven** | Lægger præcis den godkendte plans varer i kurven |

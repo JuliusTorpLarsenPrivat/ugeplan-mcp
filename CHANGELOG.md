@@ -1,5 +1,22 @@
 # Ændringer
 
+## 0.46.0 (5/12-2026)
+
+Julius 5/12: indkøbet skal have alle ingredienser med, også tilbehør og topping, og der skal siges til, hvis opskriften ikke kan ses helt. Opskrifter kan nu også hentes fra Madbanditten og Gourministeriet.
+
+- **Nye sider:** `hent_opskrift_fra_link` tager imod madbanditten.dk og gourministeriet.dk (også i vagten). Prøvet live på begge. Gourministeriet afviser indimellem en hentning (403). Så siger fejlen: prøv igen om lidt, eller bed husstanden sende ingredienslisten.
+- **`advarsler`** i svaret fra `hent_opskrift_fra_link`, når opskriften måske ikke er hel:
+  - Et afsnit som "Topping", "Tilbehør" eller "Dressing" har en liste, der ikke er med i ingredienserne. Advarslen nævner linjerne.
+  - Siden ser låst ud.
+  - Der er over 60 ingredienser.
+- **`serveringsforslag`**: Valdemarsros "Forslag til servering" kommer med som navn og link, fx "Tomatsalsa" til tacos.
+- **Ugeplan-forløbet:**
+  - Indkøbslisten skal have ALLE ingredienser med, også tilbehør, topping, dressing, sauce og drys.
+  - Tilbehør, der står i rettens navn i menuen, skal købes, selvom det ikke er med i opskriften.
+  - Advarsler skal stå kort ved retten i menuen.
+  - Tilbehør, der er sin egen opskrift, skal også hentes.
+- Ingen ændring i værktøjernes navne eller beskrivelser, så Claude-appen skal **ikke** genstartes.
+
 ## 0.45.0 (3/12-2026)
 
 Julius 3/12: "Oplad gæstebil" (Smarthome PRD del 6). Home Assistant har fået kontakten `input_boolean.gaesteladning`, der sætter EV Smart Charging på pause, starter laderen straks, tæller gæstens kWh og kr. for sig og slår sig selv fra, når kablet tages ud.

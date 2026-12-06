@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -46,6 +47,7 @@ from handle_mcp import lokal
 from handle_mcp.login import TJENESTE
 from handle_mcp.vagt import VagtFejl, ny_klient, tjek_ws
 
+log = logging.getLogger(__name__)
 TIDSZONE = ZoneInfo("Europe/Copenhagen")
 FIL = "home_assistant"
 NOEGLE_NAVN = "home-assistant"
@@ -71,6 +73,9 @@ LAD_STANDARD = "input_number.lad_op_til"
 MAAL_I_NAT = "input_number.bil_mal_i_nat"
 KALENDER = "calendar.bil_afgang"
 KOMMENDE = "input_text.bil_kommende_undtagelser"
+# Hændelse efter hver ændring i kalenderen: automatiseringen "Bil: sæt sluttid for opladning" lytter
+# på den og opdaterer sluttid, mål og listen straks (ellers først ved næste hele time). 6/12-2026.
+UNDTAGELSE_GEMT = "bil_undtagelse_gemt"
 FORVARM_NU = "input_boolean.forvarm_bilen_nu"
 AUTO_FORVARM = "input_boolean.automatisk_forvarmning"
 FORVARM_UNDER = "input_number.forvarm_under"
@@ -470,6 +475,15 @@ def _planlaegning(dag: date, nu: datetime) -> str:
     return " Opladningen planlægges om lidt."
 
 
+async def _kalender_aendret() -> None:
+    """Sig til Home Assistant, at kalenderen er ændret, så planen slår igennem med det samme.
+    Fejler det, står undtagelsen der stadig, og automatiseringen tager den ved næste hele time."""
+    try:
+        await _kald("POST", f"/api/events/{UNDTAGELSE_GEMT}", {})
+    except HAFejl as fejl:
+        log.warning("Home Assistant fik ikke besked om undtagelsen: %s", fejl)
+
+
 async def _slet(b: dict) -> None:
     uid = b.get("uid")
     if not uid:
@@ -499,6 +513,7 @@ async def _laeg(dag: date, titel: str, nu: datetime) -> str:
             raise _dashboard(b, dag, nu, fejl) from None
         erstattet = f" (erstatter {b.get('summary')})"
     await _service("calendar/create_event", KALENDER, summary=titel, start_date=dag.isoformat(), end_date=(dag + timedelta(days=1)).isoformat())
+    await _kalender_aendret()
     return erstattet
 
 
@@ -538,6 +553,7 @@ async def saet_klar(tid: time | None, nu: datetime | None = None, pct: int | Non
             await _slet(b)
         except HAFejl as fejl:
             raise _dashboard(b, dag, nu, fejl) from None
+        await _kalender_aendret()
     s = await status(nu)
     if not b:
         return f"Der er ingen undtagelse {_hvornaar(dag, nu)}. Bilen skal være klar kl. {s.klar} (fast tid {s.dag})."

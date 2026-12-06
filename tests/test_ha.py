@@ -14,6 +14,7 @@ TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.abcDEF123_-"
 NU = datetime(2026, 11, 26, 20, 0, tzinfo=ha.TIDSZONE)  # torsdag aften: klar-tiden gælder fredag
 I_DAG = NU.date()
 OPRET = "/api/services/calendar/create_event"
+HAENDELSE = f"/api/events/{ha.UNDTAGELSE_GEMT}"
 
 
 def begivenhed(dag: str, titel: str, uid: str = "uid-1") -> dict:
@@ -75,7 +76,10 @@ class FalskHA:
         return {"id": 1, "type": "result", "success": True}
 
     def skrivninger(self):
-        return [(s, d) for m, s, d in self.kald if m == "POST"]
+        return [(s, d) for m, s, d in self.kald if m == "POST" and s != HAENDELSE]
+
+    def haendelser(self):
+        return [s for m, s, d in self.kald if m == "POST" and s == HAENDELSE]
 
 
 @pytest.fixture
@@ -236,6 +240,61 @@ async def test_klar_normal_roerer_ikke_andre_dage(falsk_ha):
     assert falsk_ha.ws == [] and len(falsk_ha.begivenheder) == 1
 
 
+# --- Home Assistant får besked straks (6/12-2026: "det hele skal ske med det samme") --------
+
+
+async def test_ny_undtagelse_giver_haendelse_efter_oprettelsen(falsk_ha):
+    await ha.saet_klar(time(7, 30), NU)
+    poster = [s for m, s, d in falsk_ha.kald if m == "POST"]
+    assert poster == [OPRET, HAENDELSE]  # først kalenderen, så besked til automatiseringen
+
+
+async def test_erstat_giver_een_haendelse(falsk_ha):
+    await ha.saet_klar(time(7, 0), NU)
+    await ha.saet_klar(time(8, 0), NU)
+    assert falsk_ha.haendelser() == [HAENDELSE, HAENDELSE]  # én pr. ændring
+
+
+async def test_planlagt_dag_og_ingen_afgang_giver_haendelse(falsk_ha):
+    await ha.planlaeg(date(2026, 12, 5), time(5, 30), 100, NU)
+    await ha.ingen_afgang(date(2026, 12, 6), NU)
+    assert len(falsk_ha.haendelser()) == 2
+
+
+async def test_klar_normal_giver_haendelse(falsk_ha):
+    falsk_ha.begivenheder.append(begivenhed("2026-11-27", "07:30 100%", "abc"))
+    await ha.saet_klar(None, NU)
+    assert falsk_ha.haendelser() == [HAENDELSE]
+
+
+async def test_ingen_aendring_ingen_haendelse(falsk_ha):
+    await ha.saet_klar(None, NU)  # der var ingen undtagelse
+    assert falsk_ha.haendelser() == []
+
+
+async def test_mislykket_sletning_giver_ingen_haendelse(falsk_ha):
+    falsk_ha.begivenheder.append(begivenhed("2026-11-27", "07:00"))
+    falsk_ha.ws_fejl = True
+    with pytest.raises(ha.HAFejl):
+        await ha.saet_klar(time(8, 0), NU)
+    assert falsk_ha.haendelser() == []
+
+
+async def test_fejler_haendelsen_er_undtagelsen_stadig_lagt(falsk_ha, monkeypatch):
+    oprindelig = falsk_ha.__call__
+
+    def med_fejl(request):
+        if request.url.path == HAENDELSE:
+            falsk_ha.kald.append(("POST", HAENDELSE, None))
+            return httpx.Response(500)
+        return oprindelig(request)
+
+    monkeypatch.setattr(ha, "_transport", httpx.MockTransport(med_fejl))
+    svar = await ha.saet_klar(time(7, 30), NU)
+    assert svar.startswith("Bilen skal være klar kl. 07.30 i morgen")
+    assert [b["summary"] for b in falsk_ha.begivenheder] == ["07:30"]
+
+
 # --- planlagte dage, ladeniveau og forvarmning ---------------------------------------------
 
 
@@ -392,6 +451,7 @@ def test_vagten_tillader_kun_home_assistants_bilstier():
         "http://192.168.128.2:8123/api/services/input_number/set_value",
         "http://192.168.128.2:8123/api/services/calendar/create_event",
         f"http://192.168.128.2:8123/api/calendars/{ha.KALENDER}?start=2026-12-05T00:00:00",
+        "http://192.168.128.2:8123/api/events/bil_undtagelse_gemt",
     ):
         vagt.tjek_url(httpx.URL(ok))
     for afvist in (
@@ -401,6 +461,8 @@ def test_vagten_tillader_kun_home_assistants_bilstier():
         "http://192.168.128.2:8123/api/services/calendar/delete_event",
         "http://192.168.128.2:8123/api/services/script/turn_off",  # turn_on kun til sov godt (ha.SKRIV)
         "http://192.168.128.2:8123/api/config",
+        "http://192.168.128.2:8123/api/events/homeassistant_stop",  # kun bilens egen hændelse
+        "http://192.168.128.2:8123/api/events/bil_undtagelse_gemt_x",
         "http://192.168.1.50:8123/api/states/sensor.x",  # anden adresse på hjemmenettet
         "http://evil.example.com/api/services/button/press",
     ):

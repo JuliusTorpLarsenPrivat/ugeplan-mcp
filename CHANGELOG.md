@@ -1,5 +1,14 @@
 # Ændringer
 
+## 0.45.1 (6/12-2026)
+
+Julius 6/12: "det hele skal ske med det samme". En undtagelse fra Telegram (`klar 7`, `klar 15/1 7:00 80%`, "ingen afgang", `klar normal`) slog først igennem i Home Assistant ved næste hele time.
+
+- Efter hver ændring i `calendar.bil_afgang` (opret, erstat, slet) sender lytteren hændelsen `bil_undtagelse_gemt` til Home Assistant. Automatiseringen "Bil: sæt sluttid for opladning" lytter på den og opdaterer sluttid, mål i nat og listen over undtagelser med det samme (testet live: under 1,5 s).
+- Vagten tillader kun netop `/api/events/bil_undtagelse_gemt`, ingen andre hændelser.
+- Fejler beskeden, står undtagelsen der stadig; automatiseringen tager den så ved sin næste kørsel (nu hvert 5. minut).
+- Intet nyt MCP-værktøj, så Claude-appen skal ikke genstartes. Lytteren genindlæser selv koden.
+
 ## 0.45.0 (3/12-2026)
 
 Julius 3/12: "Oplad gæstebil" (Smarthome PRD del 6). Home Assistant har fået kontakten `input_boolean.gaesteladning`, der sætter EV Smart Charging på pause, starter laderen straks, tæller gæstens kWh og kr. for sig og slår sig selv fra, når kablet tages ud.

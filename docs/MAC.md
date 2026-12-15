@@ -17,6 +17,8 @@ curl -fsSLO https://raw.githubusercontent.com/JuliusTorpLarsenPrivat/ugeplan-mcp
 
 Læs gerne scriptet, før du kører det: `less installer.zsh`.
 
+Har du allerede repoet klonet, så spring dette trin over og kør scripts direkte fra `mac/` i repoet, fx `zsh ~/Claude/Code/ugeplan-mcp/mac/installer.zsh`. Scripts bruger kun faste stier under `~`, så de virker fra enhver mappe.
+
 ## 2. Kør installationsscriptet
 
 ```zsh

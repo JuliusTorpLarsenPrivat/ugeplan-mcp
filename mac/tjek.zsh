@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Tjekliste for Mac'en, der altid er tændt (docs/MAC.md). Ændrer intet. Kør:
 #   zsh ~/ugeplan-mac/tjek.zsh
+#   (med repoet klonet: kør det direkte fra mac/ i repoet, fx ~/Claude/Code/ugeplan-mcp/mac/tjek.zsh)
 # Viser kun niveauer (rolig/normal/hård), aldrig tal fra uret.
 
 export PATH="$HOME/.local/bin:$PATH"

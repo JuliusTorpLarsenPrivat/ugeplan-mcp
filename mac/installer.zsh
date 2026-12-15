@@ -6,6 +6,7 @@
 #   curl -fsSLO https://raw.githubusercontent.com/JuliusTorpLarsenPrivat/ugeplan-mcp/main/mac/tjek.zsh
 #   zsh installer.zsh                            # nyeste version
 #   UGEPLAN_VERSION=v0.37.0 zsh installer.zsh    # en bestemt version
+#   (med repoet klonet: kør det direkte fra mac/ i repoet, fx ~/Claude/Code/ugeplan-mcp/mac/installer.zsh)
 #
 # Gør, og kan køres igen (også for at opdatere):
 #   1. tjekker git (Xcode Command Line Tools) og installerer uv, hvis det mangler

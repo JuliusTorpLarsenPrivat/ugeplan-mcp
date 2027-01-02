@@ -32,6 +32,25 @@ grep -q "\"$BIN/ugeplan-mcp\"" "$HOME/Library/Application Support/Claude/claude_
 
 if [[ -x "$HOME/.local/bin/claude" ]] || command -v claude >/dev/null; then
   gron "Claude Code (claude) findes: botten svarer på fri tekst med det samme"
+  som_appen "$PY" - <<'PY' || FEJL=$((FEJL + 1))
+import asyncio, logging, time
+from handle_mcp import claude_p
+
+logging.disable()
+if not hasattr(claude_p, "proev_login"):
+    raise SystemExit(0)  # ældre version uden logintjek
+hvad = "langtidsnøglen" if claude_p.hent_noegle() else "det almindelige login"
+svar = asyncio.run(claude_p.proev_login())
+slut = asyncio.run(claude_p.udloeber())
+udloeb = time.strftime(", udløber %d/%m-%Y", time.localtime(slut)) if slut else ""
+if svar:
+    print(f"  [OK]   Claude svarer med {hvad}{udloeb}")
+elif svar is None:
+    print("  [?]    Claude-loginet kunne ikke prøves (intet net eller forbrugsgrænse?)")
+else:
+    print(f"  [FEJL] Claude-loginet virker ikke ({hvad}). {claude_p._saadan_fornyes()}")
+    raise SystemExit(1)
+PY
 else
   gul "Claude Code (claude) er ikke installeret: botten svarer ikke selv på fri tekst (MAC.md trin 8)"
 fi

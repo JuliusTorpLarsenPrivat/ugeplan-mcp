@@ -14,6 +14,10 @@ Regler:
     bestille eller betale.
   - Kører på brugerens eget Claude-abonnement (login i Claude Code). En API-nøgle i miljøet
     fjernes, så der aldrig betales pr. kald ved en fejl.
+  - Ligger der en langtidsnøgle fra `claude setup-token` i nøgleringen (`ugeplan-mcp claude-noegle`),
+    bruges den i stedet for det almindelige login, som udløber efter nogle uger.
+  - Loginet prøves en gang om dagen, og den første tilkoblede telefon får besked, hvis det ikke
+    virker eller snart udløber (Julius 2/1-2027: Majas "Lav ny madplan" fejlede, uden at nogen vidste det).
   - Slås fra med {"fra": true} i claude_p.json i datamappen, eller ved at `claude` ikke findes.
 
 Madplan fra Telegram: vil husstanden i gang med en madplan ("kan vi gøre klar til at bestille
@@ -32,7 +36,12 @@ import re
 import shutil
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import keyring
+import keyring.errors
 
 from handle_mcp import ha, lokal
 
@@ -56,6 +65,22 @@ GRAENSE_TEKST = (
 FEJL_TEKST = "Jeg kunne ikke svare lige nu. Beskeden er gemt til AI-assistenten."
 MADPLAN_TEKST = "{navn} har sat en ny madplan i gang. Om lidt kommer det første spørgsmål her."
 MADPLAN_FEJL_TEKST = 'Jeg kunne ikke starte madplanen herfra. Bed AI-assistenten i appen om at "lave madplan".'
+
+# --- login: langtidsnøgle og dagligt tjek
+LOGIN_TJEK = True  # slås fra i testene
+LOGIN_FIL = "claude_login"  # kun tidspunkter, aldrig nøglen
+TJENESTE = "handle-mcp"
+NOEGLE_NAVN = "claude-p"
+NOEGLE_FORMAT = re.compile(r"sk-ant-oat\d\d-[A-Za-z0-9_-]{40,}")
+NOEGLE_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+DAG_SEK = 24 * 3600
+NOEGLE_GYLDIG_SEK = 365 * DAG_SEK  # setup-token laver nøgler, der holder ca. et år
+LOGIN_TIMEOUT_SEK = 60
+TJEK_IGEN_SEK = 3600  # kunne det ikke afgøres (fx intet net), prøves der igen om en time
+ADVAR_IGEN_SEK = 12 * 3600
+UDLOEB_IGEN_SEK = 3 * DAG_SEK
+TJEK_FRA_KL, TJEK_TIL_KL = 9, 21  # ingen advarsler om natten
+LOGIN_FEJL = re.compile(r"authenticat|not logged in|/login|auth login|oauth|invalid (?:api key|bearer)|setup-token", re.I)
 
 # Kun værktøjer, der læser. ugeplan_forloeb er udeladt: den sætter et madplansforløb i gang,
 # som kræver skrivende værktøjer og svar fra husstanden.
@@ -203,6 +228,8 @@ def _miljoe() -> dict[str, str]:
     env = dict(os.environ)
     for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
         env.pop(k, None)  # abonnementet, aldrig betaling pr. kald
+    if noegle := hent_noegle():
+        env[NOEGLE_ENV] = noegle
     bin_ = str(Path.home() / ".local" / "bin")
     if bin_ not in env.get("PATH", "").split(os.pathsep):
         env["PATH"] = bin_ + os.pathsep + env.get("PATH", "")
@@ -247,14 +274,14 @@ def lav_prompt(navn: str, tekst: str, historik: list[dict], nu: str, note: str =
     return f"Nu: {nu}\n\nDe seneste beskeder i chatten:\n{tidligere}{ekstra}\n\nNy besked fra {navn}:\n{tekst}"
 
 
-async def _koer(argv: list[str]) -> tuple[int, str]:
+async def _koer(argv: list[str], vent: float = TIMEOUT_SEK) -> tuple[int, str]:
     mappe = lokal.mappe() / "claude-p"
     mappe.mkdir(parents=True, exist_ok=True)  # tom arbejdsmappe: ingen projektfiler at læse
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=mappe, env=_miljoe(), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     try:
-        ud, _ = await asyncio.wait_for(proc.communicate(), TIMEOUT_SEK)
+        ud, _ = await asyncio.wait_for(proc.communicate(), vent)
     except TimeoutError:
         proc.kill()
         await proc.wait()
@@ -286,9 +313,139 @@ async def besvar(navn: str, tekst: str, historik: list[dict], nu: str, note: str
         log.warning("claude -p gav ikke JSON (kode %s)", kode)
         return None
     if kode or not isinstance(svar, dict) or svar.get("is_error") or not str(svar.get("result", "")).strip():
-        log.warning("claude -p fejlede (kode %s, %s)", kode, svar.get("subtype") if isinstance(svar, dict) else "?")
+        log.warning("claude -p fejlede (kode %s): %s", kode, _fejltekst(svar))
+        if _er_loginfejl(svar):
+            lokal.skriv(LOGIN_FIL, {**_login_tilstand(), "tjek_nu": True})  # advar nu, ikke først i morgen
         return None
     return SVAR_TIL.sub("", str(svar["result"])).strip() or None
+
+
+# --- login: langtidsnøgle og dagligt tjek ---------------------------------------------------
+
+
+def hent_noegle() -> str | None:
+    try:
+        return keyring.get_password(TJENESTE, NOEGLE_NAVN) or None
+    except keyring.errors.KeyringError:
+        return None
+
+
+def gem_noegle(noegle: str, nu: float | None = None) -> None:
+    keyring.set_password(TJENESTE, NOEGLE_NAVN, noegle)
+    lokal.skriv(LOGIN_FIL, {"noegle_gemt": time.time() if nu is None else nu})
+
+
+def slet_noegle() -> bool:
+    try:
+        keyring.delete_password(TJENESTE, NOEGLE_NAVN)
+    except keyring.errors.KeyringError:  # fx PasswordDeleteError: der var ingen
+        return False
+    lokal.skriv(LOGIN_FIL, {})
+    return True
+
+
+def find_noegle(tekst: str) -> str | None:
+    """Nøglen i en kopieret tekst. Terminalen kan have delt den over flere linjer."""
+    samlet = re.sub(r"\s+", "", tekst)
+    if NOEGLE_FORMAT.fullmatch(samlet):
+        return samlet
+    fund = set(NOEGLE_FORMAT.findall(tekst))
+    return fund.pop() if len(fund) == 1 else None
+
+
+def _login_tilstand() -> dict:
+    try:
+        return lokal.laes(LOGIN_FIL)
+    except lokal.LokalFejl:
+        return {}
+
+
+def _er_loginfejl(svar: object) -> bool:
+    if not isinstance(svar, dict) or not svar.get("is_error"):
+        return False
+    return svar.get("api_error_status") == 401 or bool(LOGIN_FEJL.search(str(svar.get("result", ""))))
+
+
+def _fejltekst(svar: object) -> str:
+    """Fejlen til loggen. Teksten kommer kun med, når den er tjenestens egen fejlbesked
+    (terminal_reason api_error), så et svar til husstanden aldrig havner i loggen."""
+    if not isinstance(svar, dict):
+        return "?"
+    if svar.get("is_error") and svar.get("terminal_reason") == "api_error":
+        tekst = re.sub(r"sk-ant-[\w-]+", "<nøgle>", " ".join(str(svar.get("result", "")).split()))
+        return tekst[:200] or "api_error"
+    return str(svar.get("terminal_reason") or svar.get("subtype") or "?")
+
+
+async def proev_login() -> bool | None:
+    """Et rigtigt, meget lille kald. True: virker. False: loginet er problemet. None: kan ikke
+    afgøres (intet net, forbrugsgrænse, langsomt svar)."""
+    claude = find_claude()
+    if not claude:
+        return None
+    argv = [claude, "-p", "Svar kun: ok", "--output-format", "json", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
+    try:
+        kode, ud = await KOER(argv, LOGIN_TIMEOUT_SEK)
+        svar = json.loads(ud)
+    except (TimeoutError, OSError, ValueError) as fejl:
+        log.warning("logintjek af claude kunne ikke gennemføres: %s", type(fejl).__name__)
+        return None
+    if not kode and isinstance(svar, dict) and not svar.get("is_error"):
+        return True
+    log.warning("logintjek af claude fejlede (kode %s): %s", kode, _fejltekst(svar))
+    return False if _er_loginfejl(svar) else None
+
+
+async def udloeber() -> float | None:
+    """Hvornår nøglen (ca.) eller det almindelige login udløber, som unix-tid. None: ukendt."""
+    if hent_noegle():
+        gemt = _login_tilstand().get("noegle_gemt")
+        return float(gemt) + NOEGLE_GYLDIG_SEK if gemt else None
+    claude = find_claude()
+    if not claude:
+        return None
+    try:
+        _, ud = await KOER([claude, "auth", "status"], LOGIN_TIMEOUT_SEK)
+        return datetime.fromisoformat(json.loads(ud)["loginExpiresAt"]).timestamp()
+    except (TimeoutError, OSError, ValueError, TypeError, KeyError):
+        return None  # ældre claude uden feltet
+
+
+def _saadan_fornyes() -> str:
+    if hent_noegle():
+        return "Kør på Mac'en: claude setup-token. Kopiér nøglen, og kør så: ugeplan-mcp claude-noegle"
+    return "Kør på Mac'en: claude auth login"
+
+
+async def tjek_login(nu: float | None = None) -> str | None:
+    """Kaldes hele tiden af lytteren, men prøver kun loginet en gang om dagen (eller straks efter en
+    loginfejl). Giver beskeden, der skal sendes, eller None."""
+    if not LOGIN_TJEK or not slaaet_til():
+        return None
+    nu = time.time() if nu is None else nu
+    d = _login_tilstand()
+    straks = d.get("tjek_nu") and nu - float(d.get("advaret", 0)) > ADVAR_IGEN_SEK
+    if not straks:
+        time_nu = datetime.fromtimestamp(nu, ZoneInfo("Europe/Copenhagen")).hour
+        if nu < float(d.get("naeste", 0)) or not TJEK_FRA_KL <= time_nu < TJEK_TIL_KL:
+            return None
+    virker = await proev_login()
+    d = _login_tilstand()
+    d.pop("tjek_nu", None)
+    d["naeste"] = nu + (TJEK_IGEN_SEK if virker is None else DAG_SEK)
+    besked = None
+    if virker is False:
+        d["advaret"] = nu
+        besked = f"⚠ Botten kan ikke svare på fri tekst eller starte madplanen: Claude-loginet på Mac'en virker ikke.\n{_saadan_fornyes()}"
+    elif virker:
+        slut = await udloeber()
+        varsel = (14 if hent_noegle() else 7) * DAG_SEK
+        if slut and slut - nu < varsel and nu - float(d.get("udloeb_advaret", 0)) > UDLOEB_IGEN_SEK:
+            d["udloeb_advaret"] = nu
+            dato = datetime.fromtimestamp(slut, ZoneInfo("Europe/Copenhagen"))
+            besked = f"Claude-loginet på Mac'en udløber {'ca. ' if hent_noegle() else ''}{dato.day}/{dato.month}. Derefter kan botten ikke svare på fri tekst.\n{_saadan_fornyes()}"
+    lokal.skriv(LOGIN_FIL, d)
+    return besked
 
 
 # --- madplanen i baggrunden ---------------------------------------------------------------

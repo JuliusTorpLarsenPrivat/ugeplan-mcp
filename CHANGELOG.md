@@ -1,5 +1,15 @@
 # Ændringer
 
+## 0.47.0 (2/1-2027)
+
+Julius 2/1: "hvorfor virker lytteren ikke". Claude-loginet på Mac'en var udløbet, så Majas "Lav ny madplan" fejlede, og loggen sagde kun "kode 1, success".
+
+- **Langtidsnøgle:** `ugeplan-mcp claude-noegle` gemmer en nøgle fra `claude setup-token` i nøgleringen. `claude -p` bruger den i stedet for det almindelige login. Nøglen vises og logges aldrig.
+- **Advarsel på Telegram:** lytteren prøver loginet en gang om dagen (og straks efter en loginfejl) og skriver til den første tilkoblede telefon, hvis det ikke virker, eller hvis det udløber inden for 7 dage (nøglen: 14 dage). Intet net eller en forbrugsgrænse giver ingen advarsel.
+- **Loggen** viser tjenestens egen fejlbesked, fx at loginet er udløbet. Aldrig beskeden eller svaret.
+- `tjek.zsh` prøver også loginet.
+- Intet nyt MCP-værktøj, så Claude-appen skal ikke genstartes. Lytteren genindlæser selv koden.
+
 ## 0.45.1 (6/12-2026)
 
 Julius 6/12: "det hele skal ske med det samme". En undtagelse fra Telegram (`klar 7`, `klar 15/1 7:00 80%`, "ingen afgang", `klar normal`) slog først igennem i Home Assistant ved næste hele time.

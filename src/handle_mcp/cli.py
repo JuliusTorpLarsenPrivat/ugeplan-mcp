@@ -11,6 +11,10 @@
     ugeplan-mcp ha-opsaet [ADRESSE]
                                gemmer et langtidstoken til Home Assistant fra udklipsholderen,
                                så lytteren kan styre bilen (standard: http://192.168.128.2:8123)
+    ugeplan-mcp claude-noegle   gemmer en langtidsnøgle fra `claude setup-token` (fra udklipsholderen),
+                               så botten ikke går i stå, når det almindelige Claude-login udløber
+    ugeplan-mcp claude-noegle slet
+                               sletter nøglen, så botten bruger det almindelige login igen
     ugeplan-mcp garmin-opsaet MAPPE [VENV]
                                lytteren henter dagens træningsniveau fra garmin-mcp i MAPPE
     ugeplan-mcp http-noegle     laver en ny adgangsnøgle til HTTP-tilstand (vises kun én gang)
@@ -104,6 +108,29 @@ async def _ha_opsaet(adresse: str | None = None) -> int:
         return 1
     print(f"Home Assistant på {ha.url()} er gemt ({len(fund[0])} tegn i nøgleringen). Status lige nu:\n{s.tekst()}")
     print("Genstart lytteren (luk og åbn Claude-appen), og skriv 'bil' til botten.")
+    return 0
+
+
+async def _claude_noegle() -> int:
+    """Nøglen fra udklipsholderen (vises aldrig), prøvet med et rigtigt kald og gemt i nøgleringen."""
+    from handle_mcp import claude_p
+
+    noegle = claude_p.find_noegle(_udklipsholder())
+    if not noegle:
+        print("Udklipsholderen indeholder ikke én nøgle fra Claude. Intet er gemt.")
+        print("Kør: claude setup-token, log ind i browseren, kopiér nøglen (starter med sk-ant-oat) og kør igen.")
+        return 1
+    gammel, gammel_tilstand = claude_p.hent_noegle(), claude_p._login_tilstand()
+    claude_p.gem_noegle(noegle)
+    if not await claude_p.proev_login():
+        if gammel:
+            claude_p.gem_noegle(gammel, gammel_tilstand.get("noegle_gemt"))
+        else:
+            claude_p.slet_noegle()
+        print("Nøglen kunne ikke bekræftes, så den er ikke gemt. Kopiér hele nøglen, og prøv igen.")
+        return 1
+    print("Nøglen virker og er gemt i styresystemets nøglering. Den holder ca. et år, og botten skriver, før den udløber.")
+    print("Intet skal genstartes. Kopiér noget andet nu, så nøglen ikke bliver liggende i udklipsholderen.")
     return 0
 
 
@@ -372,6 +399,13 @@ def kommando(args: list[str]) -> int:
             return 0
         case ["ha-opsaet", *adresse] if len(adresse) <= 1:
             return asyncio.run(_ha_opsaet(adresse[0] if adresse else None))
+        case ["claude-noegle"]:
+            return asyncio.run(_claude_noegle())
+        case ["claude-noegle", "slet"]:
+            from handle_mcp import claude_p
+
+            print("Nøglen er slettet. Botten bruger det almindelige login." if claude_p.slet_noegle() else "Der var ingen nøgle gemt.")
+            return 0
         case ["garmin-opsaet", mappe, *venv] if len(venv) <= 1:
             from handle_mcp import traening
 

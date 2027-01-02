@@ -660,7 +660,22 @@ async def hent_og_haandter(vent_sekunder: int = 25) -> list[str]:
         skriv("telegram", d)  # gemmes før håndtering: en besked håndteres aldrig to gange
         if h := await haandter(o):
             haendelser.append(h)
+    if h := await _tjek_claude_login():
+        haendelser.append(h)
     return haendelser
+
+
+async def _tjek_claude_login() -> str | None:
+    """Advar den første tilkoblede telefon (den, der satte botten op), hvis Claude-loginet er dødt."""
+    try:
+        besked = await claude_p.tjek_login()
+    except Exception as fejl:  # noqa: BLE001  tjekket må aldrig stoppe lytteren
+        log.warning("logintjek af claude gik galt: %s", type(fejl).__name__)
+        return None
+    if not besked or not (modtager := next(iter(chats().items()), None)):
+        return None
+    await _svar(modtager[0], besked)
+    return f"besked om Claude-loginet sendt til {modtager[1]}"
 
 
 # --- ugemenuen: fastgjort øverst i chatten, med opskriften bag hver ret ----------------------

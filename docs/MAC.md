@@ -146,7 +146,17 @@ Sådan virker det:
 - Højst 20 svar i timen for hele husstanden. Derefter siger botten det kort.
 - Svaret går kun til den, der spurgte.
 - Slå det fra med `{"fra": true}` i `~/.local/share/handle-mcp/claude_p.json`. Ligger `claude` et andet sted, så skriv stien som `{"claude": "/sti/til/claude"}` i samme fil.
-- Fejl står i `telegram-lytter.log` (kun fejltypen, aldrig beskeden). Logger `claude` ud, så kør `claude` og log ind igen.
+- Fejl står i `telegram-lytter.log` (kun fejltypen, aldrig beskeden). Virker loginet ikke, står den rigtige fejl der også.
+
+### Så loginet ikke udløber
+
+Det almindelige login udløber efter nogle uger, og så går botten i stå. Lav derfor en langtidsnøgle, som holder ca. et år. Den bruger stadig dit abonnement:
+
+1. Kør `claude setup-token`, og log ind i browseren.
+2. Kopiér nøglen, der vises i Terminal (den starter med `sk-ant-oat`). Del den ikke med nogen.
+3. Kør `ugeplan-mcp claude-noegle`. Den læser nøglen fra udklipsholderen, prøver den og gemmer den i nøgleringen. Spørger macOS om adgang, så vælg **Tillad altid**.
+
+Botten prøver loginet en gang om dagen og skriver til den første tilkoblede telefon, hvis det ikke virker eller snart udløber. Uden nøgle bruges det almindelige login; forny det med `claude auth login`. Slet nøglen igen med `ugeplan-mcp claude-noegle slet`.
 
 ## 9. Bilen fra Telegram (Home Assistant)
 

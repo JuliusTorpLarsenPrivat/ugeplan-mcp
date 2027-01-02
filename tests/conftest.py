@@ -31,3 +31,4 @@ def egen_datamappe(tmp_path, monkeypatch, request):
 
     # Aldrig en rigtig claude -p fra testene, heller ikke når Claude Code er installeret
     monkeypatch.setattr(_claude_p, "AKTIV", False)
+    monkeypatch.setattr(_claude_p, "LOGIN_TJEK", False)
